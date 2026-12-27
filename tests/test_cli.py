@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import intake.cli as cli
+from intake import __version__
+from intake.config import Settings
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        cli.main(["--version"])
+    assert excinfo.value.code == 0
+    assert f"intake {__version__}" in capsys.readouterr().out
+
+
+def test_no_command_prints_help_and_returns_2(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main([]) == 2
+    out = capsys.readouterr().out
+    assert "usage:" in out
+    for command in ("generate", "ocr", "extract", "eval", "demo-export", "usage"):
+        assert command in out
+
+
+@pytest.mark.parametrize(
+    ("command", "milestone"),
+    [
+        ("generate", "M1"),
+        ("ocr", "M1"),
+        ("extract", "M2"),
+        ("eval", "M3"),
+        ("demo-export", "M4"),
+    ],
+)
+def test_planned_commands_are_placeholders(
+    command: str, milestone: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main([command]) == 2
+    err = capsys.readouterr().err
+    assert "not implemented" in err
+    assert milestone in err
+
+
+def test_usage_without_key_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+    monkeypatch.setattr(cli, "Settings", lambda: Settings(_env_file=None))
+    assert cli.main(["usage"]) == 1
+    captured = capsys.readouterr()
+    assert "OPENCODE_API_KEY is not set" in captured.err
+    assert captured.out == ""
+
+
+def test_smoke_script_fails_cleanly_without_key(tmp_path: Path) -> None:
+    script = REPO_ROOT / "scripts" / "smoke_chat.py"
+    env = {k: v for k, v in os.environ.items() if k != "OPENCODE_API_KEY"}
+    proc = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 1
+    payload = json.loads(proc.stdout)
+    assert payload["ok"] is False
+    assert "OPENCODE_API_KEY is not set" in payload["error"]

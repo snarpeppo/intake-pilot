@@ -1,0 +1,39 @@
+[project]
+name = "intake-pilot"
+version = "0.1.0"
+description = "Document-intake pilot with a validated review loop: OCR, schema- and rule-validated LLM extraction, human review."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "snarpeppo" }]
+keywords = ["document-intake", "ocr", "llm", "validation", "evaluation"]
+dependencies = [
+  "httpx>=0.27",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "pillow>=10.3",
+  "reportlab>=4.1",
+  "pypdf>=4.2",
+  "pytesseract>=0.3.10",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.2"]
+
+[project.scripts]
+intake = "intake.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/intake"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+  "live: calls the real OpenCode Go API (requires OPENCODE_API_KEY; excluded from CI)",
+]

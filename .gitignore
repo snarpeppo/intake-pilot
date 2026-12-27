@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated data and eval caches (rebuilt deterministically)
+data/
+evals/results/cache/
+
+# Web (M4+)
+web/node_modules/
+web/.next/
+web/out/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
