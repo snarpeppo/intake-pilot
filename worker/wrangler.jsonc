@@ -8,9 +8,12 @@
     "bindings": [{ "name": "GATE_COUNTER", "class_name": "GateCounter" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GateCounter"] }],
+  // Placeholders: .invalid never resolves, so a deploy with these values cannot
+  // forward the demo key to the wrong origin. Replace both with the real
+  // deployment URL (EXTRACT_URL = <origin>/api/extract) before deploying.
   "vars": {
-    "EXTRACT_URL": "https://intake-pilot.vercel.app/api/extract",
-    "ALLOWED_ORIGIN": "https://intake-pilot.vercel.app",
+    "EXTRACT_URL": "https://intake-pilot-demo.invalid/api/extract",
+    "ALLOWED_ORIGIN": "https://intake-pilot-demo.invalid",
     "PER_IP_DAILY_CAP": "10",
     "GLOBAL_DAILY_CAP": "200"
   }

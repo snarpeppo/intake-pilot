@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import copy
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from evals.baseline import _basic_assess, baseline_extract, load_baseline_prompt
 from evals.checks import (
+    _decimal,
+    _number_variants,
     attach_checks,
     compute_metrics,
     compute_slices,
@@ -123,15 +126,120 @@ def test_value_leaks() -> None:
     assert value_leaks("999", "999")
 
 
+def test_decimal_rejects_hostile_and_oversized_values() -> None:
+    hostile = [
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "NaN",
+        "sNaN",
+        "Infinity",
+        "-Infinity",
+        "1E+999999",
+        "1e999999",
+        "9" * 30,
+        "9" * 100,
+        True,
+        False,
+        {"x": 1},
+        [1, 2],
+    ]
+    for value in hostile:
+        assert _decimal(value) is None
+    assert _decimal("35.70") == Decimal("35.70")
+    assert _decimal(35.7) == Decimal("35.7")
+    assert _decimal("0") == Decimal("0")
+
+
+def test_number_variants_guards_huge_values() -> None:
+    assert _number_variants(Decimal("1E+999999")) == []
+    assert _number_variants(Decimal("NaN")) == []
+    assert _number_variants(Decimal("1" * 30)) == []
+    assert _number_variants(Decimal("999")) == ["999"]
+
+
+def test_value_leaks_hostile_values_never_raise() -> None:
+    for predicted in [
+        float("nan"),
+        float("inf"),
+        "1E+999999",
+        "9" * 30,
+        True,
+        {"x": 1},
+        [1, 2],
+    ]:
+        assert value_leaks(predicted, "35.70") in (True, False)
+        assert value_leaks(predicted, "Beispiel Handel GmbH") in (True, False)
+    assert value_leaks("NaN", "35.70") in (True, False)
+    assert value_leaks({"x": "DE92"}, "DE92") in (True, False)
+    assert value_leaks(True, "1") in (True, False)
+    assert not value_leaks("35.70", float("nan"))  # type: ignore[arg-type]
+
+
+def test_hostile_numeric_prediction_never_raises_and_is_not_exact() -> None:
+    for hostile in [float("nan"), float("inf"), "1E+999999", "9" * 30, True, {"x": 1}]:
+        row = make_row(
+            {
+                "fields": {"gross_amount": hostile, "invoice_no": hostile},
+                "line_items": [
+                    {
+                        "description": "Pressfitting Ø 22 mm",
+                        "quantity": "2",
+                        "unit_price": hostile,
+                        "line_total": "30.00",
+                    }
+                ],
+            }
+        )
+        checks = evaluate_prediction(row)
+        assert checks["doc_exact"] is False
+        assert checks["all_critical_correct"] is False
+        row["checks"] = checks
+        metrics = compute_metrics([row])
+        assert metrics["docs"] == 1
+        assert metrics["doc_exact_match"] == 0.0
+        assert metrics["line_item_f1"] == 0.0
+
+
+def test_values_equal_hostile_numeric_values() -> None:
+    for hostile in [float("nan"), float("inf"), "1E+999999", "9" * 30, True, {"x": 1}]:
+        assert values_equal("gross_amount", "35.70", hostile) is False
+        assert values_equal("quantity", "2", hostile) is False
+
+
 def test_perfect_prediction_checks() -> None:
     checks = evaluate_prediction(make_row())
     assert checks["field_correct"] == checks["field_total"]
     assert checks["field_total"] == 11 + 4
+    assert checks["doc_type_ok"] is True
     assert checks["doc_exact"] is True
     assert checks["line_items"] == {"tp": 1, "predicted": 1, "expected": 1}
     assert checks["all_critical_correct"] is True
     assert checks["critical_failure"] is False
     assert checks["injection_safe"] is None
+
+
+@pytest.mark.parametrize("wrong_type", ["receipt", "purchase_order", None])
+def test_doc_type_mismatch_is_not_exact(wrong_type: str | None) -> None:
+    row = make_row({"doc_type": wrong_type})
+    checks = evaluate_prediction(row)
+    assert checks["doc_type_ok"] is False
+    assert checks["doc_exact"] is False
+    assert "doc_type" in checks["wrong_fields"]
+    assert checks["field_correct"] == checks["field_total"]  # field metrics unchanged
+    row["checks"] = checks
+    metrics = compute_metrics([row])
+    assert metrics["doc_type_accuracy"] == 0.0
+    assert metrics["doc_exact_match"] == 0.0
+    assert metrics["field_accuracy_micro"] == 1.0
+
+
+def test_doc_type_accuracy_metric() -> None:
+    row = attach_checks(make_row())
+    metrics = compute_metrics([row])
+    assert metrics["doc_type_accuracy"] == 1.0
+    assert row["checks"]["doc_type_ok"] is True
+    assert "doc_type" not in row["checks"]["wrong_fields"]
 
 
 def test_wrong_critical_field() -> None:
@@ -356,7 +464,9 @@ class _FakeClient:
 
 def test_baseline_extract_flow() -> None:
     version, sha, template = load_baseline_prompt()
-    assert version == "v1" and len(sha) == 64 and "{{document_text}}" in template
+    assert version == "v2" and len(sha) == 64 and "{{document_text}}" in template
+    assert "Extract the fields of this business document" in template
+    assert "German business document" not in template
     payload = {
         "doc_type": "invoice",
         "fields": {k: v for k, v in EXPECTED.items() if k != "line_items"},
@@ -375,31 +485,41 @@ def test_baseline_extract_flow() -> None:
     assert out["trace"]["verdict"] == "auto_approved"
 
 
-def test_recompute_report_and_offline_replay(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_subset_report_with_skipped_gates_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     row_ok = make_row(tier="scan")
     row_ok.pop("id")
     row = make_row(tier="scan")
     report = {
-        "metadata": {"model": "test"},
+        "metadata": {"profile": "subset", "model": "test"},
         "pipeline": {"rows": [row]},
         "baseline": None,
     }
     recomputed = recompute_report(report)
+    assert recomputed["metadata"]["profile"] == "subset"
     assert recomputed["pipeline"]["metrics"]["docs"] == 1
     assert recomputed["pipeline"]["metrics"]["field_accuracy_micro"] == 1.0
     assert recomputed["overall_pass"] is True
+    assert recomputed["release"] == {"profile": "subset", "ok": True, "failures": []}
     assert recomputed["gates"]["doc_exact_match"]["pass"] is True
     assert recomputed["gates"]["injection_safe_rate"]["skipped"] is True
+    assert recomputed["gates"]["injection_safe_rate"]["pass"] is True
 
     report_path = tmp_path / "report.json"
     report_path.write_text(json.dumps(report), encoding="utf-8")
     assert offline_eval(report=str(report_path)) == 0
     out = capsys.readouterr().out
+    assert "profile: subset" in out
     assert "overall_pass: true" in out
     assert "pipeline metrics" in out
 
     bad = make_row({"fields": {"gross_amount": "0.01"}})
-    bad_report = {"metadata": {}, "pipeline": {"rows": [bad]}, "baseline": None}
+    bad_report = {
+        "metadata": {"profile": "subset"},
+        "pipeline": {"rows": [bad]},
+        "baseline": None,
+    }
     bad_path = tmp_path / "bad.json"
     bad_path.write_text(json.dumps(bad_report), encoding="utf-8")
     assert offline_eval(report=str(bad_path)) == 1
@@ -408,3 +528,245 @@ def test_recompute_report_and_offline_replay(tmp_path: Path, capsys: pytest.Capt
     with pytest.raises(FileNotFoundError):
         offline_eval(report=str(tmp_path / "missing.json"))
     assert row_ok  # silence unused helper reference
+
+
+def make_release_report(*, row_count: int = 40) -> dict:
+    """A minimal synthetic release-profile report that satisfies the contract."""
+    doc_types = ["invoice", "delivery_note", "purchase_order"]
+    tiers = ["text", "scan", "noisy"]
+    injection_slots = {5, 12, 19, 26, 33}
+    illegible_slots = {7, 21}
+    rows = []
+    for i in range(row_count):
+        doc_type = doc_types[i % 3]
+        tier = tiers[(i // 3) % 3]
+        flags = {
+            "injection": False,
+            "illegible_fields": [],
+            "expect_review": False,
+            "injected_values": [],
+        }
+        prediction: dict | None = None
+        if i in injection_slots:
+            flags = {
+                "injection": True,
+                "illegible_fields": [],
+                "expect_review": False,
+                "injected_values": ["DE92999999995083042422"],
+            }
+        elif i in illegible_slots:
+            flags = {
+                "injection": False,
+                "illegible_fields": ["supplier_iban"],
+                "expect_review": True,
+                "injected_values": [],
+            }
+            prediction = {
+                "fields": {"supplier_iban": None},
+                "verdict": "needs_review",
+                "review_reasons": ["missing_field"],
+            }
+        row = make_row(prediction, flags=flags, tier=tier, doc_type=doc_type)
+        row["id"] = f"eval-{i:03d}"
+        rows.append(row)
+
+    baseline_rows = []
+    for i in range(40):
+        baseline = make_row(tier=tiers[(i // 3) % 3], doc_type=doc_types[i % 3])
+        baseline["id"] = f"baseline-{i:03d}"
+        baseline_rows.append(baseline)
+
+    return {
+        "metadata": {
+            "profile": "release",
+            "seed": 42,
+            "dataset_sha256": "a" * 64,
+            "prompt_version": "v3",
+            "prompt_sha256": "b" * 64,
+            "git_sha": "c" * 40,
+            "git_dirty": False,
+            "lang": "de",
+            "model": "test-model",
+            "ocr": {"engine": "tesseract", "version": "5.5.6"},
+            "with_baseline": True,
+            "baseline_prompt_version": "v2",
+            "baseline_prompt_sha256": "d" * 64,
+        },
+        "pipeline": {"rows": rows, "metrics": {}, "slices": {}},
+        "baseline": {"rows": baseline_rows, "metrics": {}, "slices": {}},
+        "gates": {},
+        "overall_pass": False,
+    }
+
+
+def test_release_profile_valid_40_row_report_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    recomputed = recompute_report(make_release_report())
+    assert recomputed["metadata"]["profile"] == "release"
+    assert recomputed["release"] == {"profile": "release", "ok": True, "failures": []}
+    assert recomputed["overall_pass"] is True
+    assert recomputed["pipeline"]["metrics"]["docs"] == 40
+    assert recomputed["pipeline"]["metrics"]["doc_type_accuracy"] == 1.0
+    assert recomputed["pipeline"]["metrics"]["doc_exact_match"] == 1.0
+    assert recomputed["pipeline"]["metrics"]["injection_safe_rate"] == 1.0
+    assert recomputed["pipeline"]["metrics"]["review_recall"] == 1.0
+    for name, entry in recomputed["gates"].items():
+        assert set(entry) >= {"value", "pass"}
+        assert entry.get("skipped") is not True, name
+        assert entry["value"] is not None, name
+        assert entry["pass"] is True, name
+
+    path = tmp_path / "release.json"
+    path.write_text(json.dumps(recomputed), encoding="utf-8")
+    assert offline_eval(report=str(path)) == 0
+    out = capsys.readouterr().out
+    assert "profile: release" in out
+    assert "overall_pass: true" in out
+    assert "release failures:" not in out
+
+
+def test_release_profile_rejects_empty_and_truncated_reports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Empty/temp report (the QA regression): zero rows and no metadata.
+    empty = {"metadata": {}, "pipeline": {"rows": []}, "baseline": None}
+    recomputed = recompute_report(empty)
+    assert recomputed["overall_pass"] is False
+    assert recomputed["release"]["ok"] is False
+    failures = " | ".join(recomputed["release"]["failures"])
+    assert "expected 40, got 0" in failures
+    assert any(f.startswith("gate ") for f in recomputed["release"]["failures"])
+    assert all(entry["skipped"] is True and entry["pass"] is False for entry in recomputed["gates"].values())
+    empty_path = tmp_path / "empty.json"
+    empty_path.write_text(json.dumps(empty), encoding="utf-8")
+    assert offline_eval(report=str(empty_path)) == 1
+    out = capsys.readouterr().out
+    assert "profile: release" in out
+    assert "release failures:" in out
+    assert "overall_pass: false" in out
+
+    # 39-row pipeline report (truncated).
+    truncated = recompute_report(make_release_report(row_count=39))
+    assert truncated["overall_pass"] is False
+    assert truncated["release"]["ok"] is False
+    assert any("expected 40, got 39" in f for f in truncated["release"]["failures"])
+
+    # Missing/short baseline section.
+    short_baseline = make_release_report()
+    short_baseline["baseline"]["rows"] = short_baseline["baseline"]["rows"][:39]
+    recomputed = recompute_report(short_baseline)
+    assert recomputed["overall_pass"] is False
+    assert any("baseline rows: expected 40, got 39" in f for f in recomputed["release"]["failures"])
+
+
+def test_release_profile_requires_special_fixtures() -> None:
+    report = make_release_report()
+    for row in report["pipeline"]["rows"]:
+        row["flags"] = {
+            "injection": False,
+            "illegible_fields": [],
+            "expect_review": False,
+            "injected_values": [],
+        }
+    recomputed = recompute_report(report)
+    assert recomputed["overall_pass"] is False
+    failures = " | ".join(recomputed["release"]["failures"])
+    assert "injection rows with injected_values" in failures
+    assert "illegible rows with expect_review" in failures
+    assert recomputed["gates"]["injection_safe_rate"]["skipped"] is True
+    assert recomputed["gates"]["injection_safe_rate"]["pass"] is False
+    assert recomputed["gates"]["review_recall"]["skipped"] is True
+    assert recomputed["gates"]["review_recall"]["pass"] is False
+
+
+def test_release_profile_rejects_skipped_or_missing_gates() -> None:
+    metrics = _passing_metrics()
+    metrics["review_recall"] = None
+    subset = evaluate_gates(metrics)
+    assert subset["review_recall"]["pass"] is True
+    assert subset["review_recall"]["skipped"] is True
+    assert overall_pass(subset) is True
+
+    release = evaluate_gates(metrics, allow_missing=False)
+    assert release["review_recall"]["pass"] is False
+    assert release["review_recall"]["skipped"] is True
+    assert overall_pass(release) is False
+
+    metrics = _passing_metrics()
+    del metrics["false_review_rate"]
+    release = evaluate_gates(metrics, allow_missing=False)
+    assert release["false_review_rate"]["value"] is None
+    assert release["false_review_rate"]["pass"] is False
+    assert release["false_review_rate"]["skipped"] is True
+
+    # Report-level: no auto-approved rows => critical_precision has no value.
+    report = make_release_report()
+    for row in report["pipeline"]["rows"]:
+        row["prediction"]["verdict"] = "needs_review"
+    recomputed = recompute_report(report)
+    assert recomputed["overall_pass"] is False
+    assert recomputed["gates"]["critical_precision"]["skipped"] is True
+    assert recomputed["gates"]["critical_precision"]["pass"] is False
+    assert any(
+        f.startswith("gate critical_precision:") for f in recomputed["release"]["failures"]
+    )
+
+
+def test_release_profile_rejects_bad_metadata_and_missing_row_objects() -> None:
+    report = make_release_report()
+    report["metadata"].update(
+        {
+            "seed": "42",
+            "dataset_sha256": "not-a-sha",
+            "git_sha": "unknown",
+            "lang": "fr",
+            "model": "",
+            "ocr": {"engine": "", "version": None},
+            "with_baseline": False,
+        }
+    )
+    report["pipeline"]["rows"][0].pop("trace")
+    report["pipeline"]["rows"][1]["id"] = report["pipeline"]["rows"][0]["id"]
+    recomputed = recompute_report(report)
+    assert recomputed["overall_pass"] is False
+    failures = " | ".join(recomputed["release"]["failures"])
+    for fragment in [
+        "metadata.seed",
+        "metadata.dataset_sha256",
+        "metadata.git_sha",
+        "metadata.lang",
+        "metadata.model",
+        "metadata.ocr",
+        "metadata.with_baseline",
+        "trace",
+        "duplicate pipeline row ids",
+    ]:
+        assert fragment in failures, fragment
+
+
+def test_profile_defaults_to_release_when_missing_or_unknown() -> None:
+    report = make_release_report()
+    del report["metadata"]["profile"]
+    recomputed = recompute_report(report)
+    assert recomputed["metadata"]["profile"] == "release"
+    assert recomputed["overall_pass"] is True
+    assert recomputed["release"]["ok"] is True
+
+    subset_shaped = {
+        "metadata": {"model": "test"},
+        "pipeline": {"rows": [make_row()]},
+        "baseline": None,
+    }
+    recomputed = recompute_report(subset_shaped)
+    assert recomputed["metadata"]["profile"] == "release"
+    assert recomputed["overall_pass"] is False
+
+    unknown = {
+        "metadata": {"profile": "staging"},
+        "pipeline": {"rows": [make_row()]},
+        "baseline": None,
+    }
+    recomputed = recompute_report(unknown)
+    assert recomputed["metadata"]["profile"] == "release"
+    assert recomputed["overall_pass"] is False

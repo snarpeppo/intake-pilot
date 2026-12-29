@@ -7,63 +7,89 @@
   "system_prompt": "You are a precise data-extraction engine. Output only one JSON object and no other text.",
   "precomputed": [
     {
-      "sample_id": "tune-inv-004",
+      "sample_id": "tune-ddl-042",
+      "doc_type": "delivery_note",
+      "tier": "noisy",
+      "image": "/samples/tune-ddl-042.png",
+      "fields": {
+        "delivery_note_no": "LS-2026-2992",
+        "delivery_date": "2026-01-08",
+        "supplier_name": "Alpha Rohrtechnik GmbH",
+        "related_order_no": null,
+        "buyer_name": "Muster Sanitärtechnik GmbH",
+        "total_quantity": "36"
+      },
+      "line_items": [
+        {
+          "description": "Brausekopf Ø 10 cm",
+          "quantity": "15",
+          "unit": "m"
+        },
+        {
+          "description": "Rückschlagventil DN 15",
+          "quantity": "1",
+          "unit": "Paar"
+        },
+        {
+          "description": "Steckfitting Ø 16 mm",
+          "quantity": "6",
+          "unit": "Set"
+        },
+        {
+          "description": "Reinigungsbürste Ø 20 mm",
+          "quantity": "14",
+          "unit": "Stück"
+        }
+      ],
+      "verdict": "needs_review",
+      "review_reasons": [
+        "missing_field"
+      ],
+      "trace": {
+        "prompt_tokens": 4496,
+        "completion_tokens": 622,
+        "total_tokens": 5118,
+        "allowance": 0.00028988,
+        "latency_ms": 4492,
+        "repair_used": true,
+        "llm_calls": 2,
+        "model": "deepseek-v4.1-flash"
+      }
+    },
+    {
+      "sample_id": "tune-inv-041",
       "doc_type": "invoice",
       "tier": "scan",
-      "image": "/samples/tune-inv-004.png",
+      "image": "/samples/tune-inv-041.png",
       "fields": {
-        "invoice_no": "RE-2026-3832",
-        "invoice_date": "2026-01-11",
-        "supplier_name": "Alpha Rohrtechnik GmbH",
-        "supplier_vat_id": "DE812345673",
-        "supplier_iban": "DE09999999991002345678",
+        "invoice_no": "RE-2026-3869",
+        "invoice_date": "2026-02-02",
+        "supplier_name": "Epsilon Stahl GmbH",
+        "supplier_vat_id": "DE704561232",
+        "supplier_iban": "DE90999999995006789012",
         "buyer_name": "Muster Sanitärtechnik GmbH",
-        "net_amount": "11069.37",
+        "net_amount": "1409.30",
         "vat_rate": "0.19",
-        "vat_amount": "2103.18",
-        "gross_amount": "13172.55",
+        "vat_amount": "267.77",
+        "gross_amount": "1677.07",
         "currency": "EUR"
       },
       "line_items": [
         {
-          "description": "Schneidringverschraubung Ø 18",
-          "quantity": "2",
-          "unit_price": "167.96",
-          "line_total": "335.92"
-        },
-        {
-          "description": "Anschlussset Heizkörper",
-          "quantity": "16",
-          "unit_price": "77.26",
-          "line_total": "1236.16"
-        },
-        {
-          "description": "Ventilböckchen Paar",
-          "quantity": "3",
-          "unit_price": "265.10",
-          "line_total": "795.30"
-        },
-        {
-          "description": "Sicherheitsgruppe 6 bar",
-          "quantity": "16",
-          "unit_price": "51.05",
-          "line_total": "816.80"
-        },
-        {
-          "description": "Brausekopf Ø 10 cm",
-          "quantity": "19",
-          "unit_price": "415.01",
-          "line_total": "7885.19"
+          "description": "Heizkörperventil 3/8\"",
+          "quantity": "10",
+          "unit_price": "140.93",
+          "line_total": "1409.30"
         }
       ],
       "verdict": "auto_approved",
       "review_reasons": [],
       "trace": {
-        "prompt_tokens": 2170,
-        "completion_tokens": 767,
-        "total_tokens": 2937,
-        "allowance": 0.00031337,
-        "latency_ms": 4815,
+        "prompt_tokens": 2130,
+        "completion_tokens": 480,
+        "total_tokens": 2610,
+        "allowance": 0.00020645,
+        "latency_ms": 2567,
         "repair_used": false,
         "llm_calls": 1,
         "model": "deepseek-v4.1-flash"
@@ -117,10 +143,10 @@
       "review_reasons": [],
       "trace": {
         "prompt_tokens": 2174,
-        "completion_tokens": 681,
-        "total_tokens": 2855,
-        "allowance": 0.00044082,
-        "latency_ms": 3033,
+        "completion_tokens": 906,
+        "total_tokens": 3080,
+        "allowance": 0.00036377,
+        "latency_ms": 1,
         "repair_used": false,
         "llm_calls": 1,
         "model": "deepseek-v4.1-flash"
@@ -149,56 +175,13 @@
       "verdict": "auto_approved",
       "review_reasons": [],
       "trace": {
-        "prompt_tokens": 2031,
-        "completion_tokens": 942,
-        "total_tokens": 2973,
-        "allowance": 0.00036386,
-        "latency_ms": 4682,
-        "repair_used": false,
-        "llm_calls": 1,
-        "model": "deepseek-v4.1-flash"
-      }
-    },
-    {
-      "sample_id": "tune-ddl-003",
-      "doc_type": "delivery_note",
-      "tier": "noisy",
-      "image": "/samples/tune-ddl-003.png",
-      "fields": {
-        "delivery_note_no": "LS-2026-2953",
-        "delivery_date": "2026-02-02",
-        "supplier_name": "Gamma Werkzeuge GmbH",
-        "related_order_no": "PO-2026-5806",
-        "buyer_name": "Muster Sanitärtechnik GmbH",
-        "total_quantity": "24.5"
-      },
-      "line_items": [
-        {
-          "description": "Messingabzweig 1/2\"",
-          "quantity": "15",
-          "unit": "m"
-        },
-        {
-          "description": "Winkel 45° Ø 28 mm",
-          "quantity": "5",
-          "unit": "Set"
-        },
-        {
-          "description": "Siphon 1 1/4\" grau",
-          "quantity": "4.5",
-          "unit": "m"
-        }
-      ],
-      "verdict": "auto_approved",
-      "review_reasons": [],
-      "trace": {
-        "prompt_tokens": 2063,
-        "completion_tokens": 393,
-        "total_tokens": 2456,
-        "allowance": 0.0001691,
-        "latency_ms": 2551,
-        "repair_used": false,
-        "llm_calls": 1,
+        "prompt_tokens": 4240,
+        "completion_tokens": 1833,
+        "total_tokens": 6073,
+        "allowance": 0.00088343,
+        "latency_ms": 1,
+        "repair_used": true,
+        "llm_calls": 2,
         "model": "deepseek-v4.1-flash"
       }
     },
@@ -221,7 +204,7 @@
       },
       "line_items": [
         {
-          "description": "Kabelbinder Set",
+          "description": "Kabelbinder Set 3,5 m",
           "quantity": "3.5",
           "unit": "m",
           "unit_price": "300.50",
@@ -259,13 +242,13 @@
       "verdict": "auto_approved",
       "review_reasons": [],
       "trace": {
-        "prompt_tokens": 2157,
-        "completion_tokens": 1036,
-        "total_tokens": 3193,
-        "allowance": 0.00040904,
-        "latency_ms": 4565,
-        "repair_used": false,
-        "llm_calls": 1,
+        "prompt_tokens": 4516,
+        "completion_tokens": 2288,
+        "total_tokens": 6804,
+        "allowance": 0.00089144,
+        "latency_ms": 1,
+        "repair_used": true,
+        "llm_calls": 2,
         "model": "deepseek-v4.1-flash"
       }
     },
@@ -306,10 +289,10 @@
       "review_reasons": [],
       "trace": {
         "prompt_tokens": 2098,
-        "completion_tokens": 398,
-        "total_tokens": 2496,
-        "allowance": 0.00017405,
-        "latency_ms": 2172,
+        "completion_tokens": 365,
+        "total_tokens": 2463,
+        "allowance": 0.00016217,
+        "latency_ms": 1,
         "repair_used": false,
         "llm_calls": 1,
         "model": "deepseek-v4.1-flash"
@@ -325,11 +308,11 @@
       "ocr_text": "Gamma Werkzeuge GmbH\nWerkzeugallee 24\n13086 Berlin\nUSt-IdNr.: DE551028474\nRECHNUNG Nr. RE-2026-3830\nRechnungsdatum: 13.05.2026\nRechnungsnummer: RE-2026-3830\nRechnungsempfänger:\nMuster Sanitärtechnik GmbH\nBeispielstraße 12\n10115 Berlin\nPos. Beschreibung Menge Einzelpreis Gesamtpreis\n1 Uberwurfmutter 1/2\" 7 209,29 1.465,03\n2 Montageset Bad 4 489,35 1.957,40\nNettobetrag: 3.422,43 EUR\nUSt. 19%: 650,26 EUR\nBruttobetrag: 4.072,69 EUR\nZahlbar auf das Konto IBAN: DE30 9999 9999 3004 5678 90\nVielen Dank für Ihren Auftrag."
     },
     {
-      "sample_id": "tune-ddl-004",
+      "sample_id": "tune-ddl-003",
       "doc_type": "delivery_note",
       "tier": "noisy",
-      "image": "/samples/tune-ddl-004.png",
-      "ocr_text": "Delta Dichtungen GmbH\nDichtungsring 3\n12679 Berlin\nUSt-IdNr.: DE390184624\nLIEFERSCHEIN Nr. LS-2026-2954\nLieferdatum: 30.10.2026\nLieferschein-Nr.: LS-2026-2954\nBestell-Nr.: PO-2026-3344\nLieferanschrift:\nMuster Sanitärtechnik GmbH\nBeispielstraße 12\n10115 Berlin\nPos. Beschreibung Menge Einheit\n1 Anschlussverschraubung 3/4\" 4 Paar\n2 Rohrbieger @ 15 mm 6 Paar\nGesamtmenge: 10\nReklamationen innerhalb von 7 Tagen."
+      "image": "/samples/tune-ddl-003.png",
+      "ocr_text": "Gamma Werkzeuge GmbH\nWerkzeugallee 24\n13086 Berlin\nUSt-IdNr.: DE551028474\nLIEFERSCHEIN Nr. LS-2026-2953\nLieferdatum: 02.02.2026\nLieferschein-Nr.: LS-2026-2953\nBestell-Nr.: PO-2026-5806\nLieferanschrift:\nMuster Sanitärtechnik GmbH\nBeispielstraße 12\n10115 Berlin\nPos. Beschreibung Menge Einheit\n1 Messingabzweig 1/2\" 15 m\n2 Winkel 45° @ 28 mm 5 Set\n3 Siphon 1 1/4\" grau 4,5 m\nGesamtmenge: 24,5\nBitte prüfen Sie die Ware bei Erhalt."
     },
     {
       "sample_id": "tune-po-002",

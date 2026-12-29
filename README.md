@@ -5,19 +5,24 @@ validated by schema and accounting rules → human review → export**, with
 accuracy measured per field against synthetic ground truth and a naive
 baseline.
 
-> **Status: v0.1 (tag) + v0.2 multilingual (German + English) on `main`;
-> deployment of the live demo pending Vercel/Cloudflare credentials;
-> correction study pending a human reviewer.** Dataset, OCR (with deskew), schema- and rule-validated LLM
-> extraction (Pydantic + deterministic validators + one-shot repair +
-> code-computed verdict), eval harness (naive baseline, slices, gates,
-> offline replay), review UI (Next.js, offline precomputed samples, CSV/JSON
-> export, live `/api/extract` route), Cloudflare Worker + Durable Object gate
-> and the sealed held-out runs are done. See
+> **Status: v0.2.0 on `main` (German + English; tag `v0.2` to be created
+> after final CI). Implemented:** dataset, OCR (with deskew), schema- and
+> rule-validated LLM extraction (Pydantic + deterministic validators +
+> one-shot repair + code-computed verdict), eval harness (naive baseline,
+> slices, gates, release profile, offline replay), review UI (Next.js,
+> offline precomputed samples, CSV/JSON export, live `/api/extract` route),
+> Cloudflare Worker + Durable Object gate and the sealed held-out runs.
+> **Not done:** the precomputed review UI runs locally without any
+> deployment, but the live demo deploy is pending Vercel/Cloudflare
+> credentials (the Worker config holds placeholder origins) and the
+> correction study was not executed. See
 > [Pending manual steps](#pending-manual-steps).
 
 > **Synthetic data only.** All companies, addresses, VAT IDs (USt-IdNr) and
 > IBANs in this project are fictitious and generated deterministically. No real
-> documents or personal data are used.
+> documents or personal data are used. All headline metrics come from a
+> synthetic 40-document eval split — a controlled pilot, not production
+> evidence.
 
 ## Why
 
@@ -27,38 +32,73 @@ validated against accounting rules (totals, 19% VAT, IBAN mod-97, USt-IdNr
 checksum), sends only what does not add up to human review, and measures
 everything: per-field accuracy, false approvals, cost per document. **The
 decision to auto-approve is made by the validator, never by the model.**
+Validators check schema and rule consistency, not every value against the
+source document: a plausible, internally consistent hallucination can still
+pass.
 
-## Architecture (target)
+## Architecture
 
 ```text
-seed → data/docs (.pdf|.png) + evals/*.jsonl + data/manifest.json
-doc  → OCR (pypdf | tesseract deu+eng, psm 4) → OcrResult
-     → extract: prompts/extract.vN.md + OCR text (untrusted data) → LLM JSON
-         → json parse → pydantic → validators → [errors] → 1 repair → revalidate
-         → verdict {auto_approved | needs_review} + review_reasons[]
-         → trace {prompt version+sha, model, tokens, allowance, latency, repair, errors}
-     → eval: pipeline | baseline → checks → metrics per doc_type×tier → gates
-     → demo: precomputed review UI (6 samples) · live /extract (3 samples, capped)
+seed  → data/docs (.pdf|.png) + evals/*.jsonl + data/manifest.json      (DE | EN)
+doc   → OCR (pypdf | tesseract deu+eng, psm 4, deskew) → OcrResult
+      → extract: prompts/extract.v3.md + OCR text (untrusted data) → LLM JSON
+          → json parse → pydantic → validators → [errors] → 1 repair → revalidate
+          → verdict {auto_approved | needs_review} + review_reasons[]
+          → trace {prompt version+sha, model, tokens, allowance, latency, repair, errors}
+      → eval: pipeline | baseline → checks → metrics per doc_type×tier → gates
+              → release profile (40 rows, no skipped gates, metadata) · --offline replay
+      → demo: precomputed review UI (6 curated samples) · live /extract (3 canned, capped)
 ```
 
-## Repository layout (target)
+## Repository layout
 
 ```text
 docs/SPEC.md            technical specification (contracts, schemas, formulas, gates)
 docs/DATA.md            synthetic dataset (M1)
 docs/EVAL.md            evaluation harness and results (M3/M6)
 docs/DEMO.md            review UI and live demo (M5)
-prompts/                immutable versioned prompts
+docs/media/             demo screenshot (review-ui.png)
+prompts/                immutable versioned prompts (extract v1–v3, baseline v1–v2)
 src/intake/             package: config, paths, cli, llm/client, generator, ocr, extract, demo
 evals/                  ground-truth JSONL, eval harness, validation vectors, results
-web/                    Next.js 16 review UI + /api/extract (106 vitest tests)
+web/                    Next.js 16 review UI + /api/extract
 worker/                 Cloudflare Worker + Durable Object gate (intake-pilot-gate)
 scripts/                smoke_chat.py, spike_vision.py, demo.sh, verify_caps.sh
-tests/                  pytest suite (158 tests)
-.github/workflows/      ci.yml (tests + generate + offline eval), eval-live.yml (manual/tag live eval)
+tests/                  pytest suite
+.github/workflows/      ci.yml (tests + generate + offline eval + worker), eval-live.yml (manual/tag live eval, DE + EN)
 ```
 
-## Getting started
+## Quick start (review UI)
+
+The committed review UI needs only **Node 24** — no Python, no API key, no
+network. The 6 precomputed samples and their document images are committed
+in `web/data/samples.json` and `web/public/samples/`.
+
+```bash
+cd web && npm ci && npm run dev     # http://localhost:3000
+# or from the repo root:
+scripts/demo.sh                     # same, dev server
+scripts/demo.sh --build             # production build; then: cd web && npm run start
+```
+
+### Demo screenshot
+
+![Review queue and validation panel](docs/media/review-ui.png)
+
+### Regenerate demo samples (optional)
+
+Regenerating the samples runs the real pipeline. It needs Python 3.12 + uv,
+Tesseract (`deu` + `eng`, e.g. `brew install tesseract tesseract-lang`) and
+`OPENCODE_API_KEY` in `.env`.
+
+```bash
+uv sync
+uv run intake generate --seed 42
+uv run intake ocr --split tune
+uv run intake demo-export              # writes web/data/samples.json + web/public/samples/*.png
+```
+
+## Python pipeline, dataset and eval
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
@@ -82,7 +122,7 @@ uv run intake usage           # provider usage meters as JSON
 Synthetic dataset and OCR baseline (M1):
 
 ```bash
-uv run intake generate --seed 42          # 80 dev docs + JSONL + manifest
+uv run intake generate --seed 42          # 82 dev docs (40 eval + 42 tune, 2 tune specials) + JSONL + manifest
 uv run intake ocr --split eval --measure  # OCR + CER report (text/scan/noisy)
 ```
 
@@ -94,43 +134,55 @@ Validated extraction and evaluation (M2/M3):
 
 ```bash
 uv run intake extract --doc-id eval-inv-001   # one doc → contract JSON + trace_id
-uv run intake extract --split all             # 80 dev docs, verdict counts
+uv run intake extract --split all             # 82 dev docs, verdict counts
 uv run intake eval --with-baseline            # eval 40: pipeline + naive baseline → evals/results/latest.json
 uv run intake eval --offline                  # replay checks/metrics/gates from the report (no network)
 ```
 
 Live tests are marked `live` and excluded from CI. Tesseract (`deu` + `eng`)
-is required locally from M1 (`brew install tesseract tesseract-lang`); it is
-installed in CI and never used in production.
+is required locally for OCR (not needed for the committed demo, which ships
+canned OCR text; the deployed demo never runs Tesseract).
 
 ## Review UI and live demo
 
 ```bash
-uv run intake demo-export        # web/data/samples.json + web/public/samples/*.png
 cd web && npm ci
-npm run build && npm test        # 106 tests (validators parity, export, route, UI)
-npm run start                    # http://localhost:3000, precomputed samples offline
+npm run dev                         # http://localhost:3000 (precomputed, offline)
+npm run typecheck && npm test       # TS typecheck + vitest suite
+npm run build && npm run start      # production build
 ```
 
-- **Review UI** (`web/`): queue of 6 precomputed `tune` samples (scan/noisy, 2
-  per doc type) — document image, extracted fields with per-field validation
+- **Review UI** (`web/`): queue of 6 curated precomputed `tune` samples —
+  clean scan/noisy documents plus the delivery-note illegible `missing_field`
+  needs-review case and the clean IBAN-only injection case. Document image
+  (clickable full-size scan), extracted fields with per-field validation
   badges, line-item table, totals checks, `review_reasons`, trace summary;
-  inline editing; `Approva` / `Segna revisione`; CSV + JSON export;
-  keyboard `↑`/`↓`, `A`, `E`. No upload, no network calls for precomputed
-  samples, no ground truth in the web data. Validation is recomputed live by
+  inline editing; `Approve` / `Flag for review`; CSV + JSON export with
+  provenance fields (`original_machine_verdict`, `original_review_reasons`,
+  `current_validation_verdict`, `current_review_reasons`, `edited`,
+  `human_decision`, `human_decision_stale`); keyboard `↑`/`↓` only while
+  focus is in the queue, `Esc` leaves a field; mobile order review → queue →
+  export. No upload, no network calls for precomputed samples, no ground
+  truth in the web data. Validation is recomputed live by
   `web/lib/validators.ts`, a TypeScript port of the Python validators; parity
-  is enforced by `evals/validation_vectors.json` in both pytest and vitest.
+  (normalized output for schema-valid payloads, raw passthrough otherwise) is
+  enforced by shared vectors in `evals/validation_vectors.json` in both
+  pytest and vitest.
 - **Live extraction (opt-in, off by default):** 3 canned `tune` samples in
-  `web/data/samples.json` → Cloudflare Worker + Durable Object gate
-  (`worker/`, `intake-pilot-gate`: 10 requests/day per IP, 200/day global,
-  UTC reset, CORS only for the Vercel origin, adds `x-intake-demo-key`) →
-  `POST /api/extract` on Vercel (`maxDuration = 60`, `INTAKE_DEMO_ENABLED`
+  `web/data/samples.json` (canned OCR text only — no uploads) → Cloudflare
+  Worker + Durable Object gate (`worker/`, `intake-pilot-gate`: 10
+  requests/day per IP, 200/day global, UTC reset, CORS only for the allowed
+  origin, adds `x-intake-demo-key`) → `POST /api/extract` (`maxDuration = 60`,
+  shared 50 s budget and 45 s per-call timeout → 504, `INTAKE_DEMO_ENABLED`
   kill switch → 403, 1 KB body limit → 413, missing/wrong key → 401, only
   `{sample_id}` of the 3 canned ids → 422, LLM live + parse + TS validators +
-  1 repair → JSON with verdict and trace).
-- **Deploy:** Vercel Hobby (project root `web/`) + Cloudflare Workers Free;
-  env vars and steps in [`docs/DEMO.md`](docs/DEMO.md); cap check with
-  `scripts/verify_caps.sh`.
+  1 repair, `doc_type` mismatch → 502 fail-closed, no retries).
+- **Deploy:** the precomputed review UI deploys to any static/Vercel host
+  with no Worker or LLM. The optional live LLM path needs your own Vercel
+  URL, a Cloudflare Worker deploy, secrets, replacing the `.invalid`
+  placeholder origins in `worker/wrangler.jsonc`, and
+  `scripts/verify_caps.sh`; env vars and steps in
+  [`docs/DEMO.md`](docs/DEMO.md).
 
 ## Results (eval split, 40 synthetic docs)
 
@@ -156,17 +208,32 @@ All 8 frozen gates pass on `eval`; details, slices, residual failures and
 the iteration log are in [`docs/EVAL.md`](docs/EVAL.md). The verdict
 (`auto_approved` / `needs_review`) is computed by deterministic validators
 (totals, 19% VAT, IBAN mod-97, USt-IdNr MOD 11,10, dates, document numbers,
-parties) — the model never approves its own output.
+parties, supplier↔VAT/IBAN mapping) — the model never approves its own
+output.
 
-**Held-out (sealed outside the repo, one-shot per set):** run #1 (seed 2027,
-2026-12-29) **failed** — repair after `missing_field` let the model fill two
-masked illegible fields with plausible values (critical failures 2,
-review recall 0/2). The set was retired, the repair logic fixed (never
-repair missing fields; printed totals are authoritative), and a fresh set
-(seed 2028) was generated and run once on 2026-12-29: **passed 8/8 gates** —
-field accuracy 99.6%, doc-exact 90.0%, scan+noisy 84.6%, 0 critical
-failures, 2/2 injection-safe, 2/2 illegible flagged, baseline 17 critical
-failures. Both runs are declared in
+How to read these numbers: the eval split has 40 synthetic documents (slices
+of 2–6 docs; 5 injection and 2 illegible fixtures). The naive baseline is an
+**end-to-end comparison** — baseline and pipeline differ in prompt,
+validators, repair and review together, so this is not a component ablation.
+Validators check schema and rule consistency, not the source fidelity of
+every value; a plausible, coherent hallucination can pass. The live demo
+uses canned OCR text for 3 fixed samples, not arbitrary uploads. Baseline
+columns were produced with `baseline.v1.md`; the language-neutral
+`baseline.v2.md` is the default now and the tables are refreshed after the
+final run.
+
+**Held-out (sealed outside the repo, one-shot per set):** both runs used
+**prompt v2, German, 20 docs, same generator** — this is the failure story
+and debugging evidence for v2, not a validation of prompt v3 or English.
+Run #1 (seed 2027, 2026-12-29) **failed** — repair after `missing_field` let
+the model fill two masked illegible fields with plausible values (critical
+failures 2, review recall 0/2). The set was retired and the repair logic
+fixed (never repair missing fields; printed totals are authoritative); a
+fresh set (seed 2028) was generated and run once on 2026-12-29: **passed 8/8
+gates for prompt v2** — field accuracy 99.6%, doc-exact 90.0%, scan+noisy
+84.6%, 0 critical failures, 2/2 injection-safe, 2/2 illegible flagged,
+baseline 17 critical failures. No new held-out run has been executed after
+prompt v3. Both runs are declared in
 [`evals/results/heldout.summary.json`](evals/results/heldout.summary.json)
 and [`docs/EVAL.md`](docs/EVAL.md).
 
@@ -174,14 +241,14 @@ and [`docs/EVAL.md`](docs/EVAL.md).
 
 Same tenant, same jurisdiction (DE rules: EUR, 19% VAT, DE IBAN/VAT IDs), same
 canonical contract — documents can be German **or** English. Prompt `v3`
-(language-neutral) converts local formats (`DD.MM.YYYY` / `DD/MM/YYYY` /
-`17 Mar 2026`, `1.234,56` / `1,234.56`), maps unit words to the canonical
-tokens (`pcs`→`Stück`, `pair`→`Paar`, `set`→`Set`) and keeps descriptions in
-the document language.
+(language-neutral) is the default and converts local formats (`DD.MM.YYYY` /
+`DD/MM/YYYY` / `17 Mar 2026`, `1.234,56` / `1,234.56`), maps unit words to the
+canonical tokens (`pcs`→`Stück`, `pair`→`Paar`, `set`→`Set`) and keeps
+descriptions in the document language.
 
 ```bash
-uv run intake generate --seed 42            # German dataset (unchanged, byte-identical to v0.1)
-uv run intake generate --seed 42 --lang en  # English dataset beside it
+uv run intake generate --seed 42            # German: 40 eval + 42 tune docs (eval files unchanged)
+uv run intake generate --seed 42 --lang en  # English dataset beside it (same counts)
 uv run intake ocr --split eval --lang en --measure
 uv run intake eval --lang en --with-baseline   # → evals/results/latest.en.json
 uv run intake extract --doc-id eval-inv-005 --lang en
@@ -191,12 +258,20 @@ EN files: `evals/golden.en.dev.jsonl`, `evals/tune.en.dev.jsonl`,
 `data/manifest.en.json`, docs in `data/docs/en/`, OCR spike
 `docs/spikes/ocr-baseline.en.md`, report `evals/results/latest.en.json`. OCR
 languages are configurable with `INTAKE_OCR_LANGS` (default `deu+eng`, which
-also reads English documents with German proper names/addresses).
+also reads English documents with German proper names/addresses). The German
+eval files are unchanged (byte-identical on the same platform; document
+hashes can differ across platforms). Tune grew from 40 to 42 docs by appending
+two special fixtures (`tune-inv-041` clean IBAN-only injection,
+`tune-ddl-042` illegible delivery note) after the existing 40 — details in
+[`docs/DATA.md`](docs/DATA.md).
 
-English eval split (`latest.en.json`, 40 docs, prompt v3): **all 8 gates
-pass** — per-field accuracy **98.7%**, doc-exact **97.5%**, scan+noisy
+English eval split (synthetic, `latest.en.json`, 40 docs, prompt v3): **all 8
+gates pass** — per-field accuracy **98.7%**, doc-exact **97.5%**, scan+noisy
 **96.2%**, line-item F1 0.992, 0 critical failures, 5/5 injection-safe, 2/2
-illegible flagged; naive baseline 76.8% / 32 critical failures. Details in
+illegible flagged; naive baseline 76.8% / 32 critical failures. Note: these
+baseline figures were produced with `baseline.v1.md`, whose wording is
+German-specific; the language-neutral `baseline.v2.md` is the default now and
+both baseline columns will be refreshed after the final run. Details in
 [`docs/EVAL.md`](docs/EVAL.md) § "English eval split".
 
 ## Documentation
@@ -213,14 +288,23 @@ illegible flagged; naive baseline 76.8% / 32 critical failures. Details in
 
 ## Pending manual steps
 
-- **Deploy the live demo** (Vercel Hobby + Cloudflare Workers Free): steps
-  and env vars in [`docs/DEMO.md`](docs/DEMO.md); verify caps with
-  `scripts/verify_caps.sh` (11th request from the same IP → 429), direct
-  call to `/api/extract` without the key → 401, kill switch off → 403. The
-  precomputed review UI works locally without any deployment.
-- **Correction study** (M6): 1 human reviewer, 20 `tune` scan/noisy docs,
-  timed per document; record edited fields / total fields, documents with
-  edits and time per document (`n=20`, 1 reviewer, self-reported).
+- **Deploy the precomputed review UI** (P0, any static/Vercel host): the
+  committed samples run without Worker or LLM — project root `web/`, build
+  `npm run build`. No credentials are needed.
+- **Live LLM demo (optional):** needs your own Vercel URL (the `.invalid`
+  placeholder origins in `worker/wrangler.jsonc` MUST be replaced first), a
+  Cloudflare Worker deploy, `OPENCODE_API_KEY` / `INTAKE_DEMO_KEY` /
+  `INTAKE_DEMO_ENABLED`, and verification with `scripts/verify_caps.sh`
+  (requests 1–10 → 200, 11th from the same IP → 429, direct call without the
+  key → 401, kill switch off → 403). Steps in
+  [`docs/DEMO.md`](docs/DEMO.md).
+- **Correction study** (M6): not executed. Needs a study mode exporting 20
+  `tune` scan/noisy docs and a timed human session (not built yet; the UI
+  currently commits 6 curated samples): 1 human reviewer, timed per document;
+  record edited fields / total fields, documents with edits and time per
+  document (`n=20`, 1 reviewer, self-reported).
+- **Optional fresh held-out with prompt v3:** no held-out has been run after
+  v3; the declared held-out runs are prompt v2, German.
 
 ## License
 

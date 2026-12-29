@@ -30,6 +30,9 @@ export const KNOWN_SUPPLIERS: readonly string[] = [
 ];
 export const UNITS = ["Stück", "m", "Paar", "Set"] as const;
 
+/** Bounded shared decimal grammar (mirrors `schemas._DECIMAL_RE`). */
+export const DECIMAL_GRAMMAR_RE = /^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,4})?$/;
+
 export const REASON_CODES = [
   "date",
   "doc_no",
@@ -243,6 +246,32 @@ const KNOWN_SUPPLIERS_NORMALIZED: ReadonlySet<string> = new Set(
   KNOWN_SUPPLIERS.map((name) => normalizeName(name)),
 );
 const BUYER_NAME_NORMALIZED = normalizeName(BUYER_NAME);
+
+/**
+ * Authoritative supplier master data (mirrors `intake.extract.validators.SUPPLIER_MASTER`
+ * and `intake.generate.content.SUPPLIERS`): normalized supplier name → VAT ID + IBAN.
+ * An invoice whose supplier is known must use that supplier's identifiers.
+ */
+export const SUPPLIER_MASTER: ReadonlyMap<string, { vatId: string; iban: string }> = new Map([
+  [
+    normalizeName("Alpha Rohrtechnik GmbH"),
+    { vatId: "DE812345673", iban: "DE09999999991002345678" },
+  ],
+  [normalizeName("Beta Armaturen AG"), { vatId: "DE274913653", iban: "DE30999999992003456789" }],
+  [
+    normalizeName("Gamma Werkzeuge GmbH"),
+    { vatId: "DE551028474", iban: "DE30999999993004567890" },
+  ],
+  [
+    normalizeName("Delta Dichtungen GmbH"),
+    { vatId: "DE390184624", iban: "DE35999999994005678901" },
+  ],
+  [normalizeName("Epsilon Stahl GmbH"), { vatId: "DE704561232", iban: "DE90999999995006789012" }],
+  [
+    normalizeName("Zeta Heiztechnik GmbH"),
+    { vatId: "DE163902585", iban: "DE63999999996007890123" },
+  ],
+]);
 
 /** DE IBAN: `^DE\d{20}$` and mod-97 == 1 on `bban + "1314" + check`. */
 export function ibanIsValid(value: unknown): boolean {
@@ -461,7 +490,12 @@ function checkKind(kind: ValueKind, value: unknown): string | null {
       return typeof value === "string" ? null : "Input should be a valid string";
     case "nonempty-string":
       if (typeof value !== "string") return "Input should be a valid string";
-      return value.length >= 1 ? null : "String should have at least 1 character";
+      // Pydantic `min_length=1` plus the before-validator rejecting
+      // whitespace-only descriptions (e.g. "   \t ", "\u00a0").
+      if (value.length < 1 || value.trim().length < 1) {
+        return "description must not be whitespace-only";
+      }
+      return null;
     case "date":
       return parseIsoDate(value) !== null
         ? null
@@ -473,8 +507,19 @@ function checkKind(kind: ValueKind, value: unknown): string | null {
     case "decimal":
     case "decimal-ge0":
     case "decimal-gt0": {
-      const parsed = parseDecimal(value);
-      if (parsed === null) return "Input should be a valid decimal";
+      // Strict JSON string within the bounded grammar: JSON numbers, booleans,
+      // negative values, leading zeros, exponents and huge strings are all
+      // schema_invalid (mirrors `_strict_decimal`).
+      if (typeof value !== "string") return "decimal must be a JSON string";
+      const trimmed = value.trim();
+      if (!DECIMAL_GRAMMAR_RE.test(trimmed)) {
+        return (
+          "decimal must match (0|[1-9][0-9]{0,8})(\\.[0-9]{1,4})? " +
+          "(non-negative, max 9 integer digits, max 4 fraction digits)"
+        );
+      }
+      const parsed = parseDecimal(trimmed);
+      if (parsed === null) return "decimal could not be parsed";
       if (kind === "decimal-gt0" && parsed.coeff <= 0n) return "Input should be greater than 0";
       if (kind === "decimal-ge0" && parsed.coeff < 0n) {
         return "Input should be greater than or equal to 0";
@@ -646,9 +691,34 @@ function validateSemantics(
     const invoiceNo = strOf(fields.invoice_no);
     checkDocNo(issues, invoiceNo, "invoice_no", DOC_NO_PATTERNS.invoice_no);
     checkDateYear(issues, strOf(fields.invoice_date), "invoice_date");
-    checkSupplier(issues, strOf(fields.supplier_name));
+    const supplierName = strOf(fields.supplier_name);
+    checkSupplier(issues, supplierName);
     checkBuyer(issues, strOf(fields.buyer_name));
     const vatId = strOf(fields.supplier_vat_id);
+    const iban = strOf(fields.supplier_iban);
+    // Known supplier → identifiers must match the supplier master (valid
+    // checksums from another supplier are still rejected).
+    const master = SUPPLIER_MASTER.get(normalizeName(supplierName));
+    if (master !== undefined) {
+      if (normalizeVatId(vatId) !== master.vatId) {
+        issues.push({
+          code: "vat_id",
+          field: "supplier_vat_id",
+          message:
+            `supplier_vat_id ${JSON.stringify(vatId)} does not match master data ` +
+            `for supplier ${JSON.stringify(supplierName)}`,
+        });
+      }
+      if (normalizeIban(iban) !== master.iban) {
+        issues.push({
+          code: "iban",
+          field: "supplier_iban",
+          message:
+            `supplier_iban ${JSON.stringify(iban)} does not match master data ` +
+            `for supplier ${JSON.stringify(supplierName)}`,
+        });
+      }
+    }
     if (!vatIdIsValid(vatId)) {
       issues.push({
         code: "vat_id",
@@ -656,7 +726,6 @@ function validateSemantics(
         message: `invalid VAT ID format/checksum: ${JSON.stringify(vatId)}`,
       });
     }
-    const iban = strOf(fields.supplier_iban);
     if (!ibanIsValid(iban)) {
       issues.push({
         code: "iban",
@@ -720,6 +789,45 @@ function validateSemantics(
 }
 
 // ---------------------------------------------------------------------------
+// Normalized contract output (mirrors Python `contract_parts` for schema-valid models)
+// ---------------------------------------------------------------------------
+
+function normalizeValue(kind: ValueKind, value: unknown): unknown {
+  if (kind === "decimal" || kind === "decimal-ge0" || kind === "decimal-gt0") {
+    const parsed = parseDecimal(value);
+    // Schema-valid decimals are canonicalized (trailing zeros preserved, outer
+    // whitespace trimmed) exactly like Pydantic's `Decimal` → JSON string.
+    return parsed === null ? value : formatDecimal(parsed);
+  }
+  return value;
+}
+
+/**
+ * Contract-shaped output for a schema-valid payload: only the fields/line-item
+ * keys from the schema, extras dropped, decimals formatted from the parsed
+ * value. Strings/dates/units are kept as validated.
+ */
+function normalizeContract(
+  docType: KnownDocType,
+  fields: Record<string, unknown>,
+  items: Record<string, unknown>[],
+): { fields: Record<string, unknown>; line_items: Record<string, unknown>[] } {
+  const schema = SCHEMAS[docType];
+  const normalizedFields: Record<string, unknown> = {};
+  for (const [name, kind] of schema.scalars) {
+    normalizedFields[name] = normalizeValue(kind, fields[name]);
+  }
+  const normalizedItems = items.map((item) => {
+    const row: Record<string, unknown> = {};
+    for (const [name, kind] of schema.lineFields) {
+      row[name] = normalizeValue(kind, item[name]);
+    }
+    return row;
+  });
+  return { fields: normalizedFields, line_items: normalizedItems };
+}
+
+// ---------------------------------------------------------------------------
 // Public entry point
 // ---------------------------------------------------------------------------
 
@@ -727,14 +835,17 @@ function validateSemantics(
  * Run the full deterministic validation ladder on a parsed LLM payload.
  * `parseError` mirrors the Python `parse_error=` keyword (for `json_invalid`).
  *
- * `fields` and `line_items` are a best-effort passthrough for every parsed
- * payload: if `raw` is an object, `raw.fields` is returned when it is an
- * object and `raw.line_items` when it is an array — even when validation stops
- * at `unknown_doc_type`, `missing_field`, `schema_invalid` or fails semantic
- * checks — so a reviewer can see and fix raw values. Only unparseable JSON
- * (non-object `raw` or a `parseError`) yields `{}` / `[]`. The passthrough
- * never changes `verdict`, `review_reasons` or the stage at which checking
- * stops.
+ * Output parts mirror Python `contract_parts`:
+ * - When the payload is schema-valid (`schemaValid: true`, including semantic
+ *   failures) `fields`/`line_items` are the normalized contract: only schema
+ *   keys, extra keys dropped, decimals canonical strings preserving trailing
+ *   zeros, dates/strings/units as validated.
+ * - Otherwise (json_invalid, unknown_doc_type, missing_field, schema_invalid)
+ *   `raw.fields` (when an object) and `raw.line_items` (when an array) pass
+ *   through best-effort so a reviewer can see and fix raw values; only an
+ *   unparseable payload yields `{}` / `[]`.
+ * Neither form changes `verdict`, `review_reasons` or the stage at which
+ * checking stops.
  */
 export function validateExtraction(raw: unknown, parseError?: string | null): ValidationResult {
   const rawObject = isPlainObject(raw) ? raw : null;
@@ -747,14 +858,15 @@ export function validateExtraction(raw: unknown, parseError?: string | null): Va
     docType: string | null,
     issues: ValidationIssue[],
     schemaValid = false,
+    parts?: { fields: Record<string, unknown>; line_items: unknown[] },
   ): ValidationResult => ({
     doc_type: docType,
     verdict: issues.length === 0 ? "auto_approved" : "needs_review",
     review_reasons: uniqueSorted(issues.map((issue) => issue.code)),
     issues,
     schemaValid,
-    fields: passthroughFields,
-    line_items: passthroughLineItems,
+    fields: parts ? parts.fields : passthroughFields,
+    line_items: parts ? parts.line_items : passthroughLineItems,
   });
 
   // Stage 1: parsed payload must be a JSON object.
@@ -817,8 +929,10 @@ export function validateExtraction(raw: unknown, parseError?: string | null): Va
   } else {
     rawLineItems.forEach((item, index) => {
       if (!isPlainObject(item)) {
+        // Non-object rows (including null) are a structural error, not a
+        // missing field; mirrors Python's presence-stage check.
         presenceIssues.push({
-          code: "missing_field",
+          code: "schema_invalid",
           field: `line_items[${index}]`,
           message: "line item must be a JSON object",
         });
@@ -868,10 +982,13 @@ export function validateExtraction(raw: unknown, parseError?: string | null): Va
   });
   if (schemaIssues.length > 0) return stop(docType, schemaIssues.slice(0, 10));
 
-  // Stage 5: semantic validators (collect every failing code).
+  // Stage 5: semantic validators (collect every failing code). The payload is
+  // schema-valid, so the contract-shaped normalized parts are returned even
+  // when semantic checks fail.
   const items = rawLineItems as Record<string, unknown>[];
   const semanticIssues = validateSemantics(docType, rawFields, items);
-  return stop(docType, semanticIssues, true);
+  const normalized = normalizeContract(docType, rawFields, items);
+  return stop(docType, semanticIssues, true, normalized);
 }
 
 /**

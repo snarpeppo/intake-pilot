@@ -72,6 +72,35 @@ def test_scan_tier_tesseract_recognises_document_number(dev_dataset: dict) -> No
     assert cer(manifest[row["id"]]["reference_text"], result.text) < 0.05
 
 
+def test_heldout_ocr_cache_dir_matches_eval_lookup(tmp_path: Path) -> None:
+    from evals.run import _ocr_cache_dir
+    from intake.ocr.measure import load_split
+
+    base = tmp_path / "heldout"
+    (base / "docs").mkdir(parents=True)
+    (base / "manifest.json").write_text(
+        json.dumps(
+            {
+                "docs": [
+                    {
+                        "id": "heldout-inv-001",
+                        "doc_type": "invoice",
+                        "tier": "text",
+                        "file": "docs/heldout-inv-001.pdf",
+                        "sha256": "0" * 64,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    docs, base_dir, cache_dir = load_split("heldout", heldout_dir=base)
+    assert base_dir == base.resolve()
+    assert cache_dir == (base / "ocr" / "heldout").resolve()
+    doc_path = base_dir / docs[0]["file"]
+    assert _ocr_cache_dir(doc_path, "heldout") == cache_dir
+
+
 def test_ocr_cache_roundtrip(dev_dataset: dict, tmp_path: Path) -> None:
     manifest = {d["id"]: d for d in dev_dataset["manifest"]["docs"]}
     row = next(r for r in dev_dataset["eval"] if r["tier"] == "text")

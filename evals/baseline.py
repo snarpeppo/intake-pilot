@@ -17,7 +17,7 @@ from intake import paths
 from intake.extract.extractor import LLMRunner, parse_llm_json
 from intake.extract.schemas import DOC_MODELS, REQUIRED_ITEM_FIELDS, REQUIRED_SCALARS
 
-BASELINE_PROMPT_PATH = paths.PROMPTS_DIR / "baseline.v1.md"
+BASELINE_PROMPT_PATH = paths.PROMPTS_DIR / "baseline.v2.md"
 
 
 def load_baseline_prompt(path: Path | None = None) -> tuple[str, str, str]:

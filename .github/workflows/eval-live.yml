@@ -48,23 +48,35 @@ jobs:
       - name: Sync dependencies
         if: steps.secret.outputs.has_key == 'true'
         run: uv sync --locked
-      - name: Generate dev dataset (seed 42)
+      - name: Generate dev dataset (seed 42, German)
         if: steps.secret.outputs.has_key == 'true'
         run: uv run intake generate --seed 42
-      - name: OCR eval split (40 docs, cached locally)
+      - name: Generate dev dataset (seed 42, English)
+        if: steps.secret.outputs.has_key == 'true'
+        run: uv run intake generate --seed 42 --lang en
+      - name: OCR eval split (40 docs, German, cached locally)
         if: steps.secret.outputs.has_key == 'true'
         run: uv run intake ocr --split eval
-      - name: Live eval — pipeline + naive baseline, gates fail the job
+      - name: OCR eval split (40 docs, English, cached locally)
+        if: steps.secret.outputs.has_key == 'true'
+        run: uv run intake ocr --split eval --lang en
+      - name: Live eval (German) — pipeline + naive baseline, gates fail the job
         if: steps.secret.outputs.has_key == 'true'
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: uv run intake eval --with-baseline --no-cache --out evals/results/latest.json
-      - name: Upload report and traces
+      - name: Live eval (English) — pipeline + naive baseline, gates fail the job
+        if: steps.secret.outputs.has_key == 'true'
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: uv run intake eval --lang en --with-baseline --no-cache --out evals/results/latest.en.json
+      - name: Upload reports and traces
         if: always() && steps.secret.outputs.has_key == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: eval-live-report
           path: |
             evals/results/latest.json
+            evals/results/latest.en.json
             data/traces.jsonl
           if-no-files-found: warn

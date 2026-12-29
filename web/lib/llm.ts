@@ -3,6 +3,15 @@
  * OpenCode Go chat call → permissive JSON parse → deterministic validators →
  * at most one repair call → verdict computed by code.
  *
+ * Both provider calls share one total time budget (`TOTAL_BUDGET_MS`, below the
+ * route's 60 s `maxDuration`); each call's timeout is capped by the remaining
+ * budget. There are no retries.
+ *
+ * Printed totals from a schema-valid first answer are authoritative: a repair
+ * that changes them is overlaid back to the first values and re-validated
+ * (`AUTHORITATIVE_FIELDS`), with the restored fields reported in
+ * `trace.locked_totals`.
+ *
  * The provider key never leaves this module except in the Authorization header;
  * error messages are redacted and the route never forwards them verbatim.
  */
@@ -16,10 +25,23 @@ import {
 
 export const DEFAULT_CHAT_URL = "https://opencode.ai/zen/go/v1/chat/completions";
 export const DEFAULT_MODEL = "deepseek-v4.1-flash";
-export const USER_AGENT = "gb-intake-pilot/0.1";
+export const USER_AGENT = "intake-pilot-web/0.2";
 export const REQUEST_TIMEOUT_MS = 45_000;
+/** Shared end-to-end budget for the first call plus the optional repair call. */
+export const TOTAL_BUDGET_MS = 50_000;
 export const MAX_OUTPUT_TOKENS = 1200;
 export const MAX_REPAIR_ISSUES = 20;
+
+/**
+ * Printed totals are authoritative: a repair may fix line items and other
+ * fields, but must never rewrite these scalars from the first schema-valid
+ * answer (mirrors `extractor.AUTHORITATIVE_FIELDS`).
+ */
+export const AUTHORITATIVE_FIELDS: Record<string, readonly string[]> = {
+  invoice: ["net_amount", "vat_rate", "vat_amount", "gross_amount", "currency"],
+  purchase_order: ["net_amount", "vat_rate", "vat_amount", "gross_amount", "currency"],
+  delivery_note: ["total_quantity"],
+};
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -244,6 +266,38 @@ export function buildRepairPrompt(issues: ValidationIssue[]): string {
 }
 
 // ---------------------------------------------------------------------------
+// Authoritative totals lock (mirrors extractor._lock_authoritative_fields)
+// ---------------------------------------------------------------------------
+
+const NUMERIC_TEXT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Numeric equality for decimal strings/numbers, trim-exact for currency.
+ * Mirrors Python `_same_authoritative_value` (Decimal comparison with a raw
+ * fallback): "33.0" and "33.00" are the same printed total, "34" is not.
+ */
+function sameAuthoritativeValue(field: string, repaired: unknown, initial: unknown): boolean {
+  if (field === "currency") {
+    return (
+      typeof repaired === "string" &&
+      typeof initial === "string" &&
+      repaired.trim() === initial.trim()
+    );
+  }
+  if (
+    (typeof repaired === "string" || typeof repaired === "number") &&
+    (typeof initial === "string" || typeof initial === "number")
+  ) {
+    const left = String(repaired).trim();
+    const right = String(initial).trim();
+    if (NUMERIC_TEXT_RE.test(left) && NUMERIC_TEXT_RE.test(right)) {
+      return Number(left) === Number(right);
+    }
+  }
+  return repaired === initial;
+}
+
+// ---------------------------------------------------------------------------
 // Extraction with at most one repair
 // ---------------------------------------------------------------------------
 
@@ -256,6 +310,8 @@ export interface ExtractWithRepairOptions {
   chatUrl?: string;
   maxTokens?: number;
   timeoutMs?: number;
+  /** Shared deadline for all provider calls (default `TOTAL_BUDGET_MS`). */
+  totalBudgetMs?: number;
   fetchImpl?: typeof fetch;
   sessionId?: string;
   now?: () => number;
@@ -270,6 +326,8 @@ export interface ExtractTrace {
   repair_used: boolean;
   llm_calls: number;
   model: string;
+  /** Authoritative totals the repair tried to change and that were restored. */
+  locked_totals: string[];
 }
 
 export interface ExtractWithRepairResult {
@@ -288,25 +346,34 @@ export async function extractWithRepair(
   const chatUrl = options.chatUrl ?? DEFAULT_CHAT_URL;
   const maxTokens = options.maxTokens ?? MAX_OUTPUT_TOKENS;
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const totalBudgetMs = options.totalBudgetMs ?? TOTAL_BUDGET_MS;
   const sessionId = options.sessionId ?? crypto.randomUUID();
   const now = options.now ?? (() => Date.now());
 
   const started = now();
+  const deadline = started + totalBudgetMs;
   const baseMessages: ChatMessage[] = [
     { role: "system", content: options.systemPrompt },
     { role: "user", content: renderPrompt(options.promptTemplate, options.ocrText) },
   ];
-  const call = (messages: ChatMessage[]): Promise<ChatCallResult> =>
-    callOpenCode({
+  // Every provider call (first attempt and repair) is bounded by the shared
+  // deadline, so a slow first call cannot leave a second call with a full timeout.
+  const call = async (messages: ChatMessage[]): Promise<ChatCallResult> => {
+    const remaining = deadline - now();
+    if (remaining <= 0) {
+      throw new LlmError("timeout", "Extraction exceeded the total time budget");
+    }
+    return callOpenCode({
       apiKey: options.apiKey,
       sessionId,
       messages,
       model,
       chatUrl,
       maxTokens,
-      timeoutMs,
+      timeoutMs: Math.min(timeoutMs, remaining),
       fetchImpl: options.fetchImpl,
     });
+  };
 
   const first = await call(baseMessages);
   let promptTokens = first.promptTokens;
@@ -316,21 +383,24 @@ export async function extractWithRepair(
   if (first.allowance !== null) allowances.push(first.allowance);
 
   const firstParsed = parseLlmJson(first.content);
-  let final = validateExtraction(firstParsed.data, firstParsed.error);
+  const firstValidation = validateExtraction(firstParsed.data, firstParsed.error);
+  let final = firstValidation;
   let llmCalls = 1;
   let repairUsed = false;
+  let lockedTotals: string[] = [];
 
   // A missing/null required field is a human-review signal, never "repaired":
   // asking the model to fill it invites hallucinated values (see SPEC §10.34).
   const needsRepair =
-    final.review_reasons.length > 0 && !final.review_reasons.includes("missing_field");
+    firstValidation.review_reasons.length > 0 &&
+    !firstValidation.review_reasons.includes("missing_field");
   if (needsRepair) {
     repairUsed = true;
     llmCalls = 2;
     const repairMessages: ChatMessage[] = [
       ...baseMessages,
       { role: "assistant", content: first.content },
-      { role: "user", content: buildRepairPrompt(final.issues) },
+      { role: "user", content: buildRepairPrompt(firstValidation.issues) },
     ];
     const second = await call(repairMessages);
     promptTokens += second.promptTokens;
@@ -339,7 +409,34 @@ export async function extractWithRepair(
     if (second.allowance !== null) allowances.push(second.allowance);
 
     const secondParsed = parseLlmJson(second.content);
-    final = validateExtraction(secondParsed.data, secondParsed.error);
+    const repaired = validateExtraction(secondParsed.data, secondParsed.error);
+    final = repaired;
+
+    // Printed totals from a schema-valid first answer are authoritative:
+    // overlay them onto a schema-valid repair and re-validate the merged
+    // payload. If line items and printed totals now disagree, the normal
+    // validators land the document in needs_review.
+    if (
+      firstValidation.schemaValid &&
+      repaired.schemaValid &&
+      firstValidation.doc_type !== null &&
+      isRecord(secondParsed.data)
+    ) {
+      const mergedFields: Record<string, unknown> = isRecord(secondParsed.data.fields)
+        ? { ...secondParsed.data.fields }
+        : {};
+      const authoritative = AUTHORITATIVE_FIELDS[firstValidation.doc_type] ?? [];
+      for (const field of authoritative) {
+        if (!(field in firstValidation.fields)) continue;
+        const initialValue = firstValidation.fields[field];
+        const repairedValue = mergedFields[field];
+        if (!sameAuthoritativeValue(field, repairedValue, initialValue)) {
+          lockedTotals.push(field);
+        }
+        mergedFields[field] = initialValue;
+      }
+      final = validateExtraction({ ...secondParsed.data, fields: mergedFields });
+    }
   }
 
   const latencyMs = Math.max(0, Math.round(now() - started));
@@ -363,6 +460,7 @@ export async function extractWithRepair(
       repair_used: repairUsed,
       llm_calls: llmCalls,
       model,
+      locked_totals: lockedTotals,
     },
   };
 }

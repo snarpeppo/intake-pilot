@@ -32,6 +32,8 @@ export interface DocReviewProps {
   trace: Trace;
   humanDecision?: HumanDecision;
   edited?: boolean;
+  /** The document was edited after the human decision was recorded. */
+  decisionStale?: boolean;
   readOnly?: boolean;
   /** Increment to focus the first editable field (keyboard shortcut `E`). */
   editSignal?: number;
@@ -39,6 +41,7 @@ export interface DocReviewProps {
   onLineItemChange?: (index: number, field: string, value: string) => void;
   onApprove?: () => void;
   onNeedsReview?: () => void;
+  onClearDecision?: () => void;
   headingLevel?: "h2" | "h3" | "h4";
   traceTitle?: string;
 }
@@ -63,12 +66,14 @@ export function DocReview({
   trace,
   humanDecision = null,
   edited = false,
+  decisionStale = false,
   readOnly = false,
   editSignal = 0,
   onFieldChange,
   onLineItemChange,
   onApprove,
   onNeedsReview,
+  onClearDecision,
   headingLevel = "h2",
   traceTitle,
 }: DocReviewProps) {
@@ -98,13 +103,24 @@ export function DocReview({
     >
       <figure className="min-w-0">
         <div className="card overflow-hidden bg-slate-100">
-          <img
-            src={image}
-            alt={`Document scan ${sampleId} — ${docTypeDetail(docType)}, ${tierLabel(tier)} tier`}
-            className="mx-auto block h-auto max-h-[78vh] w-auto max-w-full"
-          />
+          <a
+            href={image}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Open full-size scan for ${sampleId} ↗`}
+            className="block cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-700"
+          >
+            <img
+              src={image}
+              alt={`Document scan ${sampleId} — ${docTypeDetail(docType)}, ${tierLabel(tier)} tier`}
+              width={1654}
+              height={2339}
+              decoding="async"
+              className="mx-auto block h-auto max-h-[78vh] w-auto max-w-full"
+            />
+          </a>
         </div>
-        <figcaption className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600">
+        <figcaption className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
           <span>
             Synthetic document · {tierLabel(tier)} tier
           </span>
@@ -114,7 +130,7 @@ export function DocReview({
             rel="noreferrer"
             className="font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900"
           >
-            Open image ↗
+            Open full-size scan ↗
           </a>
         </figcaption>
       </figure>
@@ -139,25 +155,55 @@ export function DocReview({
         </header>
 
         {!readOnly && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-approve"
-              aria-pressed={humanDecision === "approved"}
-              onClick={onApprove}
-            >
-              Approva
-            </button>
-            <button
-              type="button"
-              className="btn btn-review"
-              aria-pressed={humanDecision === "needs_review"}
-              onClick={onNeedsReview}
-            >
-              Segna revisione
-            </button>
-            <HumanDecisionBadge decision={humanDecision} className="sm:ml-2" />
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-approve"
+                aria-pressed={humanDecision === "approved"}
+                onClick={onApprove}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="btn btn-review"
+                aria-pressed={humanDecision === "needs_review"}
+                onClick={onNeedsReview}
+              >
+                Flag for review
+              </button>
+              <HumanDecisionBadge
+                decision={humanDecision}
+                className={`sm:ml-2 ${decisionStale && humanDecision !== null ? "opacity-70" : ""}`}
+              />
+              {humanDecision !== null && onClearDecision && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={onClearDecision}
+                >
+                  Clear decision
+                </button>
+              )}
+            </div>
           </div>
+        )}
+
+        {decisionStale && (
+          <p
+            role="alert"
+            data-decision-stale="true"
+            className="flex items-start gap-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950"
+          >
+            <span aria-hidden="true" className="font-bold">
+              !
+            </span>
+            <span>
+              Edited after decision — decision is stale, review again. Approve or flag the current
+              values, or clear the decision.
+            </span>
+          </p>
         )}
 
         <section aria-label="Validation summary">

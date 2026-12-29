@@ -35,9 +35,18 @@ export function FieldRow({
   onChange,
 }: FieldRowProps) {
   const inputId = useId();
-  const errorId = `${inputId}-status`;
+  const statusId = `${inputId}-status`;
+  const errorId = `${inputId}-error`;
   const hasIssues = issues.length > 0;
   const missing = value === null || value === undefined;
+  const issueText = issueMessages.filter((message) => message.length > 0).join("; ");
+  // Reason codes stay visible in the badge; the full messages live in an
+  // sr-only node so assistive tech gets them via aria-describedby (not only title).
+  const describedBy = hasIssues
+    ? issueText
+      ? `${statusId} ${errorId}`
+      : statusId
+    : undefined;
 
   return (
     <div className="min-w-0">
@@ -54,16 +63,23 @@ export function FieldRow({
             {name}
           </span>
           {hasIssues ? (
-            <span
-              id={errorId}
-              title={issueMessages.join(" · ")}
-              className="rounded border border-red-300 bg-red-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-red-800"
-            >
-              {issues.join(", ")}
-            </span>
+            <>
+              <span
+                id={statusId}
+                title={issueMessages.join(" · ") || undefined}
+                className="rounded border border-red-300 bg-red-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-red-800"
+              >
+                {issues.join(", ")}
+              </span>
+              {issueText && (
+                <span id={errorId} className="sr-only">
+                  {issueText}
+                </span>
+              )}
+            </>
           ) : (
             <span
-              id={errorId}
+              id={statusId}
               className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-800"
             >
               OK
@@ -81,7 +97,7 @@ export function FieldRow({
         autoComplete="off"
         placeholder={missing ? "null — missing" : undefined}
         aria-invalid={hasIssues || undefined}
-        aria-describedby={hasIssues ? errorId : undefined}
+        aria-describedby={describedBy}
         onChange={(event) => onChange?.(event.target.value)}
       />
     </div>

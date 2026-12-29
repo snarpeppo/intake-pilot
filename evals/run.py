@@ -22,6 +22,7 @@ from intake.config import Settings
 from intake.extract.extractor import (
     LLMRunner,
     SpendGuard,
+    SpendGuardExceeded,
     extract_document,
     load_prompt,
 )
@@ -38,7 +39,16 @@ from evals.checks import (
     compute_ocr_cer_mean_by_tier,
     compute_slices,
 )
-from evals.gates import GATES, evaluate_gates, format_gates_table, overall_pass
+from evals.gates import (
+    GATES,
+    RELEASE_PROFILE,
+    SUBSET_PROFILE,
+    build_release_block,
+    evaluate_gates,
+    format_gates_table,
+    overall_pass,
+    profile_from_metadata,
+)
 
 TRACES_PATH = paths.DATA_DIR / "traces.jsonl"
 HELDOUT_DIR_DEFAULT = paths.REPO_ROOT.parent / "intake-pilot-heldout"
@@ -46,6 +56,7 @@ HELDOUT_DIR_DEFAULT = paths.REPO_ROOT.parent / "intake-pilot-heldout"
 METRIC_ORDER: tuple[str, ...] = (
     "docs",
     "field_accuracy_micro",
+    "doc_type_accuracy",
     "doc_exact_match",
     "doc_exact_match_scan_noisy",
     "line_item_f1",
@@ -87,6 +98,24 @@ def _git_sha() -> str:
         return "unknown"
     sha = completed.stdout.strip()
     return sha if completed.returncode == 0 and sha else "unknown"
+
+
+def _git_dirty() -> bool:
+    """True when the working tree has tracked/untracked changes (fail-closed on git errors)."""
+    try:
+        completed = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=paths.REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if completed.returncode != 0:
+        return True
+    return bool(completed.stdout.strip())
 
 
 def _load_reference_texts(lang: str = "de") -> dict[str, str]:
@@ -159,11 +188,21 @@ def format_metrics(metrics: dict[str, Any], title: str) -> str:
 
 
 def _print_summary(report: dict[str, Any]) -> None:
+    metadata = report.get("metadata") if isinstance(report.get("metadata"), dict) else {}
+    release = report.get("release") if isinstance(report.get("release"), dict) else {}
+    profile = release.get("profile") or metadata.get("profile") or RELEASE_PROFILE
+    print(f"profile: {profile}")
     print(format_metrics(report["pipeline"]["metrics"], "pipeline metrics"))
-    if report.get("baseline"):
-        print(format_metrics(report["baseline"]["metrics"], "baseline metrics"))
+    baseline = report.get("baseline")
+    if isinstance(baseline, dict) and isinstance(baseline.get("metrics"), dict):
+        print(format_metrics(baseline["metrics"], "baseline metrics"))
     print("gates:")
     print(format_gates_table(report["gates"]))
+    failures = release.get("failures") or []
+    if failures:
+        print("release failures:")
+        for failure in failures:
+            print(f"  - {failure}")
     print(f"overall_pass: {str(report['overall_pass']).lower()}")
 
 
@@ -199,6 +238,7 @@ def _build_report(
     limit: int | None,
     with_baseline: bool,
     lang: str = "de",
+    profile: str = RELEASE_PROFILE,
 ) -> dict[str, Any]:
     prompt = load_prompt()
     pipeline_metrics = compute_metrics(pipeline_rows)
@@ -212,10 +252,14 @@ def _build_report(
             "slices": compute_slices(baseline_rows),
             "rows": baseline_rows,
         }
-    gate_results = evaluate_gates(pipeline_metrics)
+    gate_results = evaluate_gates(
+        pipeline_metrics, allow_missing=(profile != RELEASE_PROFILE)
+    )
     metadata: dict[str, Any] = {
         "date": _dt.date.today().isoformat(),
         "git_sha": _git_sha(),
+        "git_dirty": _git_dirty(),
+        "profile": profile,
         "lang": lang,
         "model": settings.intake_model,
         "prompt_version": prompt.version,
@@ -230,13 +274,16 @@ def _build_report(
     }
     if baseline_prompt is not None:
         metadata["baseline_prompt_version"], metadata["baseline_prompt_sha256"] = baseline_prompt
-    return {
+    report: dict[str, Any] = {
         "metadata": metadata,
         "pipeline": {"metrics": pipeline_metrics, "slices": pipeline_slices, "rows": pipeline_rows},
         "baseline": baseline_section,
         "gates": gate_results,
-        "overall_pass": overall_pass(gate_results),
     }
+    release_block = build_release_block(report, profile=profile)
+    report["release"] = release_block
+    report["overall_pass"] = overall_pass(gate_results) and release_block["ok"]
+    return report
 
 
 def run_eval(
@@ -248,6 +295,7 @@ def run_eval(
     out: str | None = None,
     lang: str = "de",
 ) -> int:
+    profile = RELEASE_PROFILE if file is None and limit is None else SUBSET_PROFILE
     jsonl_path = Path(file).resolve() if file else paths.dev_paths(lang)["golden"]
     if not jsonl_path.is_file():
         raise FileNotFoundError(f"dataset file not found: {jsonl_path}")
@@ -342,6 +390,7 @@ def run_eval(
         limit=limit,
         with_baseline=with_baseline,
         lang=lang,
+        profile=profile,
     )
     out_path = Path(out).resolve() if out else paths.dev_paths(lang)["latest"]
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -352,8 +401,18 @@ def run_eval(
 
 
 def recompute_report(report: dict[str, Any]) -> dict[str, Any]:
-    """Recompute checks, metrics, slices and gates from stored rows (no network)."""
-    pipeline_rows = [attach_checks(row) for row in report["pipeline"]["rows"]]
+    """Recompute checks, metrics, slices, gates and release block from stored rows."""
+    metadata = report.get("metadata")
+    profile = profile_from_metadata(metadata)
+    metadata = metadata if isinstance(metadata, dict) else {}
+    metadata["profile"] = profile
+    report["metadata"] = metadata
+
+    pipeline = report.get("pipeline")
+    raw_rows = pipeline.get("rows") if isinstance(pipeline, dict) else None
+    pipeline_rows = [
+        attach_checks(row) for row in (raw_rows if isinstance(raw_rows, list) else []) if isinstance(row, dict)
+    ]
     pipeline_metrics = compute_metrics(pipeline_rows)
     pipeline_metrics["ocr_cer_by_tier"] = compute_ocr_cer_mean_by_tier(pipeline_rows)
     report["pipeline"] = {
@@ -362,16 +421,22 @@ def recompute_report(report: dict[str, Any]) -> dict[str, Any]:
         "rows": pipeline_rows,
     }
     baseline = report.get("baseline")
-    if baseline:
-        baseline_rows = [attach_checks(row) for row in baseline["rows"]]
+    if isinstance(baseline, dict) and isinstance(baseline.get("rows"), list):
+        baseline_rows = [
+            attach_checks(row) for row in baseline["rows"] if isinstance(row, dict)
+        ]
         report["baseline"] = {
             "metrics": compute_metrics(baseline_rows),
             "slices": compute_slices(baseline_rows),
             "rows": baseline_rows,
         }
-    gate_results = evaluate_gates(pipeline_metrics)
+    gate_results = evaluate_gates(
+        pipeline_metrics, allow_missing=(profile != RELEASE_PROFILE)
+    )
     report["gates"] = gate_results
-    report["overall_pass"] = overall_pass(gate_results)
+    release_block = build_release_block(report, profile=profile)
+    report["release"] = release_block
+    report["overall_pass"] = overall_pass(gate_results) and release_block["ok"]
     return report
 
 
@@ -382,7 +447,11 @@ def offline_eval(*, report: str | None = None, out: str | None = None, lang: str
             f"report not found at {report_path}; run `uv run intake eval` first"
         )
     payload = json.loads(report_path.read_text(encoding="utf-8"))
-    if "pipeline" not in payload or "rows" not in payload.get("pipeline", {}):
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(payload.get("pipeline"), dict)
+        or not isinstance(payload["pipeline"].get("rows"), list)
+    ):
         raise ValueError(f"{report_path} is not an eval report")
     recomputed = recompute_report(payload)
     if out:
@@ -407,7 +476,7 @@ def cmd_eval(
 ) -> int:
     try:
         if offline:
-            return offline_eval(report=report or out, out=out if report else None, lang=lang)
+            return offline_eval(report=report, out=out, lang=lang)
         return run_eval(
             file=file,
             with_baseline=with_baseline,
@@ -416,6 +485,12 @@ def cmd_eval(
             out=out,
             lang=lang,
         )
+    except SpendGuardExceeded as exc:
+        message = str(exc)
+        if not message.startswith("spend guard:"):
+            message = f"spend guard: {message}"
+        print(f"intake eval: {message}", file=sys.stderr)
+        return 1
     except FileNotFoundError as exc:
         print(f"intake eval: {exc}", file=sys.stderr)
         return 1

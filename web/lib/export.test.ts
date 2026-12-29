@@ -14,9 +14,13 @@ function sampleRow(overrides: Partial<ExportRow> = {}): ExportRow {
     doc_type: "invoice",
     tier: "noisy",
     image: "/samples/tune-inv-001.png",
-    machine_verdict: "needs_review",
+    original_machine_verdict: "auto_approved",
+    current_validation_verdict: "needs_review",
+    original_review_reasons: [],
+    current_review_reasons: ["gross", "iban"],
+    edited: true,
     human_decision: "needs_review",
-    review_reasons: ["gross", "iban"],
+    human_decision_stale: true,
     fields: {
       invoice_no: "RE-2026-3829",
       supplier_name: 'Alpha "Rohr", GmbH',
@@ -93,11 +97,13 @@ describe("csvEscape", () => {
 });
 
 describe("buildCsv", () => {
-  it("starts with the required header and uses CRLF line endings", () => {
+  it("starts with the provenance header and uses CRLF line endings", () => {
     const csv = buildCsv([]);
     expect(csv).toBe(`${CSV_HEADER.join(",")}\r\n`);
     expect(csv).toBe(
-      "sample_id,doc_type,tier,machine_verdict,human_decision,review_reasons,fields_json,line_items_json\r\n",
+      "sample_id,doc_type,tier,original_machine_verdict,current_validation_verdict," +
+        "original_review_reasons,current_review_reasons,edited,human_decision," +
+        "human_decision_stale,fields_json,line_items_json\r\n",
     );
   });
 
@@ -108,26 +114,51 @@ describe("buildCsv", () => {
     expect(parsed).toHaveLength(2);
     expect(parsed[0]).toEqual([...CSV_HEADER]);
     const cells = parsed[1];
-    expect(cells).toHaveLength(8);
+    expect(cells).toHaveLength(12);
     expect(cells[0]).toBe("tune-inv-001");
     expect(cells[1]).toBe("invoice");
     expect(cells[2]).toBe("noisy");
-    expect(cells[3]).toBe("needs_review");
-    expect(cells[4]).toBe("needs_review");
-    expect(cells[5]).toBe("gross|iban");
-    expect(JSON.parse(cells[6])).toEqual(row.fields);
-    expect(JSON.parse(cells[7])).toEqual(row.line_items);
+    expect(cells[3]).toBe("auto_approved"); // original machine verdict
+    expect(cells[4]).toBe("needs_review"); // current validation verdict
+    expect(cells[5]).toBe(""); // original review reasons
+    expect(cells[6]).toBe("gross|iban"); // current review reasons
+    expect(cells[7]).toBe("true"); // edited
+    expect(cells[8]).toBe("needs_review"); // human decision
+    expect(cells[9]).toBe("true"); // human decision stale
+    expect(JSON.parse(cells[10])).toEqual(row.fields);
+    expect(JSON.parse(cells[11])).toEqual(row.line_items);
 
     // The raw CSV doubles quotes inside quoted cells; the JSON survives verbatim.
     expect(csv).toContain('""supplier_name"":""Alpha \\""Rohr\\"", GmbH""');
     expect(csv).toContain('""description"":""Entlüftungsschlüssel 1/4\\"", Ø 22 mm""');
   });
 
-  it("writes empty cells for a null human decision", () => {
-    const csv = buildCsv([sampleRow({ human_decision: null, review_reasons: [] })]);
+  it("writes empty cells for a null human decision and a null doc_type", () => {
+    const row = sampleRow({
+      doc_type: null,
+      human_decision: null,
+      human_decision_stale: false,
+      current_review_reasons: [],
+    });
+    const csv = buildCsv([row]);
     const cells = parseCsv(csv)[1];
-    expect(cells[4]).toBe("");
-    expect(cells[5]).toBe("");
+    expect(cells[1]).toBe("");
+    expect(cells[4]).toBe("needs_review");
+    expect(cells[6]).toBe("");
+    expect(cells[8]).toBe("");
+    expect(cells[9]).toBe("false");
+  });
+
+  it("keeps original provenance separate from edited values", () => {
+    const row = sampleRow();
+    expect(row.original_machine_verdict).toBe("auto_approved");
+    expect(row.current_validation_verdict).toBe("needs_review");
+    expect(row.original_review_reasons).toEqual([]);
+    expect(row.current_review_reasons).toEqual(["gross", "iban"]);
+    const csv = buildCsv([row]);
+    const cells = parseCsv(csv)[1];
+    expect(cells[3]).not.toBe(cells[4]);
+    expect(cells[5]).not.toBe(cells[6]);
   });
 
   it("is deterministic across calls", () => {
@@ -160,6 +191,12 @@ describe("buildJson", () => {
     expect(parsed.exported_at).toBe(exportedAt);
     expect(parsed.samples).toEqual(rows);
     expect(parsed.samples[0].line_items).toEqual(rows[0].line_items);
+    expect(parsed.samples[0].original_machine_verdict).toBe("auto_approved");
+    expect(parsed.samples[0].current_validation_verdict).toBe("needs_review");
+    expect(parsed.samples[0].edited).toBe(true);
+    expect(parsed.samples[0].human_decision_stale).toBe(true);
+    expect(parsed.samples[0]).not.toHaveProperty("machine_verdict");
+    expect(parsed.samples[0]).not.toHaveProperty("review_reasons");
     expect(buildJson(rows, exportedAt)).toBe(json);
   });
 

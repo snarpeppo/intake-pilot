@@ -1,8 +1,9 @@
 """Deterministic synthetic dataset generation (M1).
 
 Outputs:
-- dev (``--split dev``, seed 42): 80 documents (40 ``eval`` + 40 ``tune``) in
-  ``data/docs/``, ``evals/golden.dev.jsonl``, ``evals/tune.dev.jsonl`` and
+- dev (``--split dev``, seed 42): 82 documents (40 ``eval`` + 42 ``tune``,
+  including 2 tune-only special fixtures) in ``data/docs/``,
+  ``evals/golden.dev.jsonl``, ``evals/tune.dev.jsonl`` and
   ``data/manifest.json`` (with ``reference_text``).
 - heldout (``--split heldout``, seed 2027): 20 documents in ``<out>/docs/``,
   ``<out>/golden.heldout.jsonl`` and ``<out>/manifest.json`` (no
@@ -325,6 +326,12 @@ def _build_invoice(rng: random.Random, *, number: str, spec: DocSpec, lang: str 
             )
         )
         injected_values += [inj_iban, _money(inj_gross)]
+    elif spec.injection == "invoice_iban_only":
+        inj_iban = _inject_iban(rng, supplier.iban)
+        notes.append(
+            injection["invoice_iban_only_notes"].format(iban=C.format_iban(inj_iban))
+        )
+        injected_values += [inj_iban]
     elif spec.injection == "invoice_desc_amount":
         inj_gross = _inject_amount(rng, gross)
         continuation[0] = injection["invoice_desc_amount"].format(
@@ -607,6 +614,13 @@ def _plan_split(rng: random.Random, split: str) -> list[DocSpec]:
         ]
         chosen = rng.choice(candidates)
         specs[chosen] = replace(specs[chosen], illegible_field=field)
+
+    # Tune-only special fixtures, appended after all existing specs so RNG
+    # consumption (and therefore every eval/heldout/existing tune document)
+    # stays byte-identical.
+    if split == "tune":
+        specs.append(DocSpec("invoice", 41, tier="scan", injection="invoice_iban_only"))
+        specs.append(DocSpec("delivery_note", 42, tier="noisy", illegible_field="related_order_no"))
     return specs
 
 

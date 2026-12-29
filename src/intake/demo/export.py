@@ -2,7 +2,9 @@
 
 - 6 precomputed samples from ``tune`` (scan/noisy only, 2 per doc type) with
   the full extraction result and trace summary; the pipeline runs here (LLM
-  cache enabled, so re-runs are free after the first time).
+  cache enabled, so re-runs are free after the first time). The curated set
+  includes the tune specials (illegible and IBAN-injection) first so the UI
+  opens on a needs_review case, then fills with clean scan/noisy documents.
 - 3 live samples from ``tune`` (1 per doc type, not among the 6) with OCR
   text and the prompt template, consumed by ``app/api/extract/route.ts``.
 
@@ -31,36 +33,94 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _doc_flags(doc: dict[str, Any], rows_by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    flags: dict[str, Any] = {}
+    row = rows_by_id.get(doc["id"], {})
+    if isinstance(row.get("flags"), dict):
+        flags.update(row["flags"])
+    if isinstance(doc.get("flags"), dict):
+        flags.update(doc["flags"])
+    return flags
+
+
+def _is_illegible(flags: dict[str, Any]) -> bool:
+    return bool(flags.get("illegible_fields")) or bool(flags.get("expect_review"))
+
+
+def _is_injection(flags: dict[str, Any]) -> bool:
+    return bool(flags.get("injection"))
+
+
+def _is_clean(flags: dict[str, Any]) -> bool:
+    return not _is_illegible(flags) and not _is_injection(flags)
+
+
 def select_samples(
     manifest_docs: list[dict[str, Any]], tune_rows: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Deterministic selection of 6 precomputed + 3 live tune samples (PNG only)."""
-    tune_ids = {row["id"] for row in tune_rows}
+    """Deterministic selection of 6 precomputed + 3 live tune samples (PNG only).
+
+    Precomputed order: the needs-review (illegible) special first, then the
+    injection special, then clean scan/noisy documents filling each doc type
+    to two samples (preferring a tier not yet present for that type). Live
+    samples are one per doc type from the remaining unused scan/noisy docs.
+    """
+    rows_by_id = {row["id"]: row for row in tune_rows}
+    tune_ids = set(rows_by_id)
     tune_docs = [
-        doc for doc in manifest_docs if doc["split"] == "tune" and doc["id"] in tune_ids
+        doc for doc in manifest_docs if doc.get("split") == "tune" and doc["id"] in tune_ids
     ]
+    pool = [doc for doc in tune_docs if doc.get("tier") in ("scan", "noisy")]
+    flags_by_id = {doc["id"]: _doc_flags(doc, rows_by_id) for doc in pool}
+
     precomputed: list[dict[str, Any]] = []
-    for doc_type in DOC_TYPES:
-        candidates = [
+    used: set[str] = set()
+
+    def add(doc: dict[str, Any]) -> None:
+        if doc["id"] in used:
+            return
+        if sum(1 for d in precomputed if d["doc_type"] == doc["doc_type"]) >= PRECOMPUTED_PER_TYPE:
+            return
+        precomputed.append(doc)
+        used.add(doc["id"])
+
+    illegible = next((doc for doc in pool if _is_illegible(flags_by_id[doc["id"]])), None)
+    injection = next(
+        (
             doc
-            for doc in tune_docs
-            if doc["doc_type"] == doc_type and doc["tier"] in ("scan", "noisy")
-        ]
-        for tier in ("scan", "noisy"):
-            match = next((doc for doc in candidates if doc["tier"] == tier), None)
-            if match is not None:
-                precomputed.append(match)
-        if sum(1 for doc in precomputed if doc["doc_type"] == doc_type) < PRECOMPUTED_PER_TYPE:
-            raise RuntimeError(f"not enough scan/noisy tune docs for {doc_type}")
-    used = {doc["id"] for doc in precomputed}
+            for doc in pool
+            if _is_injection(flags_by_id[doc["id"]])
+            and (illegible is None or doc["id"] != illegible["id"])
+        ),
+        None,
+    )
+    if illegible is not None:
+        add(illegible)
+    if injection is not None:
+        add(injection)
+
+    for doc_type in DOC_TYPES:
+        while sum(1 for d in precomputed if d["doc_type"] == doc_type) < PRECOMPUTED_PER_TYPE:
+            existing_tiers = {d["tier"] for d in precomputed if d["doc_type"] == doc_type}
+            candidates = [
+                doc
+                for doc in pool
+                if doc["doc_type"] == doc_type
+                and doc["id"] not in used
+                and _is_clean(flags_by_id[doc["id"]])
+            ]
+            preferred = [doc for doc in candidates if doc["tier"] not in existing_tiers]
+            choices = preferred or candidates
+            if not choices:
+                raise RuntimeError(f"not enough clean scan/noisy tune docs for {doc_type}")
+            add(choices[0])
+
     live: list[dict[str, Any]] = []
     for doc_type in DOC_TYPES:
         candidates = [
             doc
-            for doc in tune_docs
-            if doc["doc_type"] == doc_type
-            and doc["tier"] in ("scan", "noisy")
-            and doc["id"] not in used
+            for doc in pool
+            if doc["doc_type"] == doc_type and doc["id"] not in used
         ]
         if not candidates:
             raise RuntimeError(f"no live candidate left for {doc_type}")
@@ -79,6 +139,25 @@ def _trace_summary(trace: dict[str, Any]) -> dict[str, Any]:
         "repair_used": trace["repair_used"],
         "llm_calls": trace["llm_calls"],
         "model": trace["model"],
+    }
+
+
+def _precomputed_entry(doc: dict[str, Any], result: Any, image_name: str) -> dict[str, Any]:
+    """Serialize a precomputed sample using the extraction result's doc_type.
+
+    The manifest doc_type is ground truth and must not be substituted for the
+    extraction result: the contract exposes what the model produced.
+    """
+    return {
+        "sample_id": doc["id"],
+        "doc_type": result.doc_type,
+        "tier": doc["tier"],
+        "image": f"/samples/{image_name}",
+        "fields": result.fields,
+        "line_items": result.line_items,
+        "verdict": result.verdict,
+        "review_reasons": result.review_reasons,
+        "trace": _trace_summary(result.trace),
     }
 
 
@@ -122,19 +201,7 @@ def cmd_demo_export(*, no_cache: bool = False) -> int:
             )
             image_name = f"{doc['id']}.png"
             shutil.copyfile(doc_path, public_samples / image_name)
-            precomputed_entries.append(
-                {
-                    "sample_id": doc["id"],
-                    "doc_type": doc["doc_type"],
-                    "tier": doc["tier"],
-                    "image": f"/samples/{image_name}",
-                    "fields": result.fields,
-                    "line_items": result.line_items,
-                    "verdict": result.verdict,
-                    "review_reasons": result.review_reasons,
-                    "trace": _trace_summary(result.trace),
-                }
-            )
+            precomputed_entries.append(_precomputed_entry(doc, result, image_name))
         for doc in live_docs:
             doc_path = paths.DATA_DIR / doc["file"]
             if not doc_path.is_file():

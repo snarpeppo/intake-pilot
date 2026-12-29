@@ -8,8 +8,11 @@
  *   3. x-intake-demo-key === non-empty INTAKE_DEMO_KEY → else 401
  *   4. valid JSON object with ONLY sample_id (known live id) → else 400/422
  *   5. OPENCODE_API_KEY present                    → else 503
- *   6. provider call(s): 1 extraction + at most 1 repair; timeout → 504,
+ *   6. provider call(s): 1 extraction + at most 1 repair within the shared
+ *      time budget (TOTAL_BUDGET_MS < maxDuration); timeout → 504,
  *      provider failure → 502 (never leaks the API key)
+ *   7. extracted doc_type must be null or match the requested live sample
+ *      → else 502 (never return a mismatched payload)
  */
 
 import samplesData from "@/data/samples.json";
@@ -103,6 +106,12 @@ export async function POST(request: Request): Promise<Response> {
       model,
       chatUrl,
     });
+    // Fail closed: a delivery-note request must never return an invoice payload
+    // next to the delivery-note scan. `null` (unparseable/unknown type) is a
+    // legitimate needs_review outcome and passes through.
+    if (result.doc_type !== null && result.doc_type !== live.doc_type) {
+      return jsonResponse({ error: "Extraction type does not match the requested sample." }, 502);
+    }
     return jsonResponse(
       {
         sample_id: live.sample_id,

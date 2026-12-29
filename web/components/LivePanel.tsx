@@ -13,11 +13,20 @@ import { validateExtraction } from "@/lib/validators";
 import { TierBadge } from "./Badges";
 import { DocReview } from "./DocReview";
 
+/** Client-side abort timeout. Slightly above the server budget so a server 504 usually wins. */
+export const LIVE_FETCH_TIMEOUT_MS = 55_000;
+
 type LiveState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "success"; result: LiveExtractionResult };
+
+function isAbortLike(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const name = (error as { name?: unknown }).name;
+  return name === "AbortError" || name === "TimeoutError";
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -34,6 +43,7 @@ function asTrace(value: unknown): Trace | null {
     repair_used,
     llm_calls,
     model,
+    locked_totals,
   } = value;
   if (
     typeof prompt_tokens !== "number" ||
@@ -47,6 +57,12 @@ function asTrace(value: unknown): Trace | null {
   ) {
     return null;
   }
+  if (
+    locked_totals !== undefined &&
+    (!Array.isArray(locked_totals) || !locked_totals.every((item) => typeof item === "string"))
+  ) {
+    return null;
+  }
   return {
     prompt_tokens,
     completion_tokens,
@@ -56,6 +72,7 @@ function asTrace(value: unknown): Trace | null {
     repair_used,
     llm_calls,
     model,
+    ...(locked_totals !== undefined ? { locked_totals: [...locked_totals] } : {}),
   };
 }
 
@@ -112,18 +129,29 @@ async function describeHttpError(response: Response): Promise<string> {
   return detail ? `${base} Server said: ${detail}` : base;
 }
 
-function validationForResult(result: LiveExtractionResult): ValidationResult {
+interface LocalValidation {
+  validation: ValidationResult;
+  disagreesWithServer: boolean;
+}
+
+/**
+ * Always trust the local deterministic validators over the server-reported
+ * verdict/reasons. If the server payload disagrees (drift or a malformed
+ * response), surface it and render the locally computed result (fail-safe).
+ */
+function validateLiveResult(result: LiveExtractionResult): LocalValidation {
   const computed = validateExtraction({
     doc_type: result.doc_type,
     fields: result.fields,
     line_items: result.line_items,
   });
-  return {
-    ...computed,
-    doc_type: result.doc_type,
-    verdict: result.verdict,
-    review_reasons: [...result.review_reasons].sort(),
-  };
+  const serverReasons = [...result.review_reasons].sort();
+  const localReasons = [...computed.review_reasons].sort();
+  const disagreesWithServer =
+    computed.verdict !== result.verdict ||
+    localReasons.length !== serverReasons.length ||
+    localReasons.some((reason, index) => reason !== serverReasons[index]);
+  return { validation: computed, disagreesWithServer };
 }
 
 export interface LivePanelProps {
@@ -143,11 +171,14 @@ export function LivePanel({ samples, apiUrl }: LivePanelProps) {
   async function runLive(sample: LiveSample): Promise<void> {
     const sampleId = sample.sample_id;
     setStates((previous) => ({ ...previous, [sampleId]: { status: "loading" } }));
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), LIVE_FETCH_TIMEOUT_MS);
     try {
       const response = await fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sample_id: sampleId }),
+        signal: controller.signal,
       });
       if (!response.ok) {
         const message = await describeHttpError(response);
@@ -179,14 +210,19 @@ export function LivePanel({ samples, apiUrl }: LivePanelProps) {
         return;
       }
       setStates((previous) => ({ ...previous, [sampleId]: { status: "success", result } }));
-    } catch {
+    } catch (error) {
+      const timedOut = controller.signal.aborted || isAbortLike(error);
       setStates((previous) => ({
         ...previous,
         [sampleId]: {
           status: "error",
-          message: "Network error — could not reach the live endpoint. Check your connection and try again.",
+          message: timedOut
+            ? "Live extraction timed out — the request took too long. Please try again."
+            : "Network error — could not reach the live endpoint. Check your connection and try again.",
         },
       }));
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
@@ -240,6 +276,17 @@ export function LivePanel({ samples, apiUrl }: LivePanelProps) {
                     Calling the live endpoint…
                   </p>
                 )}
+                {state.status === "success" && (
+                  <p role="status" className="mt-2 text-xs font-medium text-emerald-800">
+                    Extraction complete —{" "}
+                    <a
+                      href={`#live-result-${sample.sample_id}`}
+                      className="underline underline-offset-2 hover:text-emerald-950"
+                    >
+                      View result
+                    </a>
+                  </p>
+                )}
                 {state.status === "error" && (
                   <p
                     role="alert"
@@ -258,9 +305,12 @@ export function LivePanel({ samples, apiUrl }: LivePanelProps) {
         const state = stateFor(sample.sample_id);
         if (state.status !== "success") return null;
         const { result } = state;
+        const { validation, disagreesWithServer } = validateLiveResult(result);
+        const resultId = `live-result-${result.sample_id}`;
         return (
           <div
-            key={`live-result-${sample.sample_id}`}
+            key={resultId}
+            id={resultId}
             data-live-result={result.sample_id}
             className="mt-6 border-t border-slate-200 pt-5"
           >
@@ -272,6 +322,14 @@ export function LivePanel({ samples, apiUrl }: LivePanelProps) {
                 live
               </span>
             </div>
+            {disagreesWithServer && (
+              <p
+                role="alert"
+                className="mb-3 rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs text-amber-900"
+              >
+                Server verdict disagreed with local validation; showing local validation.
+              </p>
+            )}
             <DocReview
               readOnly
               headingLevel="h4"
@@ -281,7 +339,7 @@ export function LivePanel({ samples, apiUrl }: LivePanelProps) {
               image={sample.image}
               fields={result.fields}
               lineItems={result.line_items}
-              validation={validationForResult(result)}
+              validation={validation}
               trace={result.trace}
               traceTitle="Live extraction trace"
             />

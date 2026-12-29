@@ -25,30 +25,32 @@ export interface SampleQueueProps {
 export function SampleQueue({ items, selectedId, onSelect }: SampleQueueProps) {
   return (
     <nav aria-label="Sample queue">
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+      <ul className="grid grid-cols-2 gap-2 lg:grid-cols-1">
         {items.map(({ sample, validation, humanDecision, edited }) => {
           const selected = sample.sample_id === selectedId;
           return (
-            <li key={sample.sample_id}>
+            <li key={sample.sample_id} className="min-w-0">
               <button
                 type="button"
                 data-sample-id={sample.sample_id}
                 aria-current={selected ? "true" : undefined}
                 onClick={() => onSelect(sample.sample_id)}
-                className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                className={`queue-item w-full rounded-lg border px-2.5 py-2 text-left transition-colors lg:px-3 lg:py-2.5 ${
                   selected
                     ? "border-blue-700 bg-blue-50 ring-1 ring-blue-700"
                     : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
                 }`}
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate font-mono text-xs font-bold text-slate-900">
+                <span className="flex items-center justify-between gap-1.5">
+                  <span className="min-w-0 truncate font-mono text-xs font-bold text-slate-900">
                     {sample.sample_id}
                   </span>
-                  <TierBadge tier={sample.tier} />
+                  <span className="shrink-0">
+                    <TierBadge tier={sample.tier} />
+                  </span>
                 </span>
                 <span className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-xs font-medium text-slate-700">
+                  <span className="min-w-0 truncate text-xs font-medium text-slate-700">
                     {docTypeLabel(sample.doc_type)}
                   </span>
                   <ValidationBadge verdict={validation.verdict} compact />

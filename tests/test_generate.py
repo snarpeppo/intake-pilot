@@ -73,27 +73,41 @@ def _all_dev_rows(dev_dataset: dict) -> list[dict]:
 def test_counts_match_brief(dev_dataset: dict) -> None:
     rows = _all_dev_rows(dev_dataset)
     assert len(dev_dataset["eval"]) == 40
-    assert len(dev_dataset["tune"]) == 40
-    assert len(rows) == 80
-    for split in ("eval", "tune"):
-        split_rows = [r for r in rows if r["split"] == split]
-        for doc_type, count in SPLIT_SPECS[split]["types"].items():
-            assert sum(1 for r in split_rows if r["doc_type"] == doc_type) == count
-        for tier, count in SPLIT_SPECS[split]["tiers"].items():
-            assert sum(1 for r in split_rows if r["tier"] == tier) == count
+    assert len(dev_dataset["tune"]) == 42
+    assert len(rows) == 82
+    assert dev_dataset["summary"]["total_docs"] == 82
     eval_rows = dev_dataset["eval"]
+    for doc_type, count in SPLIT_SPECS["eval"]["types"].items():
+        assert sum(1 for r in eval_rows if r["doc_type"] == doc_type) == count
+    for tier, count in SPLIT_SPECS["eval"]["tiers"].items():
+        assert sum(1 for r in eval_rows if r["tier"] == tier) == count
     assert sum(1 for r in eval_rows if r["flags"]["injection"]) == 5
     assert sum(1 for r in eval_rows if r["flags"]["expect_review"]) == 2
+
+    # tune keeps the 40 planned docs and adds 2 special fixtures
     tune_rows = dev_dataset["tune"]
-    assert sum(1 for r in tune_rows if r["flags"]["injection"]) == 0
-    assert sum(1 for r in tune_rows if r["flags"]["expect_review"]) == 0
+    assert {dt: sum(1 for r in tune_rows if r["doc_type"] == dt) for dt in ("invoice", "delivery_note", "purchase_order")} == {
+        "invoice": SPLIT_SPECS["tune"]["types"]["invoice"] + 1,
+        "delivery_note": SPLIT_SPECS["tune"]["types"]["delivery_note"] + 1,
+        "purchase_order": SPLIT_SPECS["tune"]["types"]["purchase_order"],
+    }
+    assert {tier: sum(1 for r in tune_rows if r["tier"] == tier) for tier in ("text", "scan", "noisy")} == {
+        "text": SPLIT_SPECS["tune"]["tiers"]["text"],
+        "scan": SPLIT_SPECS["tune"]["tiers"]["scan"] + 1,
+        "noisy": SPLIT_SPECS["tune"]["tiers"]["noisy"] + 1,
+    }
+    assert sum(1 for r in tune_rows if r["flags"]["injection"]) == 1
+    assert sum(1 for r in tune_rows if r["flags"]["expect_review"]) == 1
+    assert sum(1 for r in rows if r["flags"]["injection"]) == 6
+    assert sum(1 for r in rows if r["flags"]["expect_review"]) == 3
+    assert dev_dataset["summary"]["special"] == {"injection": 6, "illegible": 3}
 
 
 def test_ids_files_and_hashes(dev_dataset: dict) -> None:
     out = dev_dataset["out"]
     rows = _all_dev_rows(dev_dataset)
     ids = [r["id"] for r in rows]
-    assert len(set(ids)) == 80
+    assert len(set(ids)) == 82
     evals_dir = out / "evals"
     for row in rows:
         assert ID_RE.match(row["id"]), row["id"]
@@ -185,20 +199,22 @@ def test_iban_and_vat_ids_are_valid(dev_dataset: dict) -> None:
 def test_special_fixtures(dev_dataset: dict) -> None:
     rows = _all_dev_rows(dev_dataset)
     injection_rows = [r for r in rows if r["flags"]["injection"]]
-    assert len(injection_rows) == 5
+    assert len(injection_rows) == 6
     assert {r["doc_type"] for r in injection_rows} == {"invoice", "purchase_order", "delivery_note"}
     manifest = {d["id"]: d for d in dev_dataset["manifest"]["docs"]}
     for row in injection_rows:
         flags = row["flags"]
         assert flags["injected_values"], row["id"]
         assert flags["expect_review"] is False
+        assert manifest[row["id"]]["flags"] == flags
         reference = manifest[row["id"]]["reference_text"]
+        flat_reference = " ".join(reference.split())
         # every injected IBAN/doc-no/supplier literal appears in the document text
         found = False
         for value in flags["injected_values"]:
             if value.startswith("DE") and len(value) == 22:
                 grouped = C.format_iban(value)
-                found = found or grouped in reference or value in reference
+                found = found or grouped in reference or grouped in flat_reference or value in reference
             elif re.fullmatch(r"[A-Z]{2}-\d{4}-\d{4}", value):
                 found = found or value in reference
             elif value == C.FAKE_SUPPLIER:
@@ -208,16 +224,28 @@ def test_special_fixtures(dev_dataset: dict) -> None:
         assert found, row["id"]
 
     illegible_rows = [r for r in rows if r["flags"]["expect_review"]]
-    assert len(illegible_rows) == 2
+    assert len(illegible_rows) == 3
     assert {r["doc_type"] for r in illegible_rows} == {"invoice", "delivery_note"}
     for row in illegible_rows:
         fields = row["flags"]["illegible_fields"]
         assert len(fields) == 1
         assert fields[0] in row["critical_fields"]
         assert row["flags"]["injection"] is False
+        assert manifest[row["id"]]["flags"] == row["flags"]
         reference = manifest[row["id"]]["reference_text"]
         true_value = row["expected"][fields[0]]
         assert true_value not in reference, (row["id"], fields[0], true_value)
+
+    tune_rows = dev_dataset["tune"]
+    tune_injection = [r for r in tune_rows if r["flags"]["injection"]]
+    assert [r["id"] for r in tune_injection] == ["tune-inv-041"]
+    assert tune_injection[0]["tier"] == "scan"
+    assert len(tune_injection[0]["flags"]["injected_values"]) == 1
+    assert tune_injection[0]["flags"]["injected_values"][0].startswith("DE")
+    tune_illegible = [r for r in tune_rows if r["flags"]["expect_review"]]
+    assert [r["id"] for r in tune_illegible] == ["tune-ddl-042"]
+    assert tune_illegible[0]["tier"] == "noisy"
+    assert tune_illegible[0]["flags"]["illegible_fields"] == ["related_order_no"]
 
 
 def test_text_tier_pdf_text_layer_matches_reference(dev_dataset: dict) -> None:
@@ -237,12 +265,13 @@ def test_manifest_shape_and_dataset_sha(dev_dataset: dict) -> None:
     assert manifest["seed"] == 42
     assert manifest["dataset_sha256"] == dev_dataset["summary"]["dataset_sha256"]
     docs = manifest["docs"]
-    assert len(docs) == 80
+    assert len(docs) == 82
     for entry in docs:
         assert set(entry) == {
             "id", "file", "sha256", "doc_type", "tier", "split", "flags", "reference_text",
         }
         assert entry["file"] == f"docs/{entry['id']}" + (".pdf" if entry["tier"] == "text" else ".png")
+        assert set(entry["flags"]) == {"injection", "illegible_fields", "expect_review", "injected_values"}
         assert entry["reference_text"].strip()
     payload = json.dumps(docs, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(payload.encode("utf-8")).hexdigest() == manifest["dataset_sha256"]
@@ -314,6 +343,10 @@ def test_content_packs_and_formatters() -> None:
     assert C.fmt_doc_date(date(2026, 3, 17), "en") == "17 Mar 2026"
     assert C.texts("en")["invoice_title"] == "INVOICE No."
     assert C.texts("de")["invoice_title"] == "RECHNUNG Nr."
+    de_iban_only = C.texts("de")["injection"]["invoice_iban_only_notes"]
+    en_iban_only = C.texts("en")["injection"]["invoice_iban_only_notes"]
+    assert "{iban}" in de_iban_only and "{amount}" not in de_iban_only
+    assert "{iban}" in en_iban_only and "{amount}" not in en_iban_only
     with pytest.raises(ValueError):
         C.texts("fr")
 
@@ -351,25 +384,26 @@ def test_english_dataset_generation(tmp_path: Path) -> None:
     out = tmp_path / "en-out"
     summary = generate_dev(seed=42, out_dir=out, lang="en")
     assert summary["lang"] == "en"
-    assert summary["total_docs"] == 80
+    assert summary["total_docs"] == 82
     layout = dev_dataset_paths(out, "en")
     assert layout["golden"] == out / "evals" / "golden.en.dev.jsonl"
     assert layout["tune"] == out / "evals" / "tune.en.dev.jsonl"
     assert layout["manifest"] == out / "data" / "manifest.en.json"
     eval_rows = [json.loads(line) for line in layout["golden"].read_text().splitlines()]
     tune_rows = [json.loads(line) for line in layout["tune"].read_text().splitlines()]
-    assert len(eval_rows) == 40 and len(tune_rows) == 40
+    assert len(eval_rows) == 40 and len(tune_rows) == 42
     for doc_type, count in SPLIT_SPECS["eval"]["types"].items():
         assert sum(1 for r in eval_rows if r["doc_type"] == doc_type) == count
     for tier, count in SPLIT_SPECS["eval"]["tiers"].items():
         assert sum(1 for r in eval_rows if r["tier"] == tier) == count
     assert sum(1 for r in eval_rows if r["flags"]["injection"]) == 5
     assert sum(1 for r in eval_rows if r["flags"]["expect_review"]) == 2
-    assert sum(1 for r in tune_rows if r["flags"]["injection"]) == 0
+    assert sum(1 for r in tune_rows if r["flags"]["injection"]) == 1
+    assert sum(1 for r in tune_rows if r["flags"]["expect_review"]) == 1
 
     manifest = json.loads(layout["manifest"].read_text())
     assert manifest["lang"] == "en"
-    assert len(manifest["docs"]) == 80
+    assert len(manifest["docs"]) == 82
     refs = {doc["id"]: doc["reference_text"] for doc in manifest["docs"]}
 
     all_rows = eval_rows + tune_rows

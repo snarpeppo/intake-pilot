@@ -1,6 +1,6 @@
 [project]
 name = "intake-pilot"
-version = "0.1.0"
+version = "0.2.0"
 description = "Document-intake pilot with a validated review loop: OCR, schema- and rule-validated LLM extraction, human review."
 readme = "README.md"
 license = "MIT"

@@ -1,18 +1,33 @@
 /**
  * Client-side export helpers for the review queue (CSV + JSON).
  * No network, no dependencies; deterministic output for tests.
+ *
+ * Provenance is explicit: the verdict/reasons produced by the machine pipeline
+ * when the sample was committed (`original_*`) are kept separate from the live
+ * deterministic validation of the values being exported (`current_*`). Editing
+ * values never rewrites what the machine originally produced.
  */
 
-import type { HumanDecision } from "./types";
+import type { HumanDecision, Verdict } from "./types";
 
 export interface ExportRow {
   sample_id: string;
-  doc_type: string;
+  doc_type: string | null;
   tier?: string;
   image?: string;
-  machine_verdict: string;
+  /** Verdict produced by the machine pipeline when the sample was committed. */
+  original_machine_verdict: Verdict;
+  /** Verdict from live validation of the fields/line_items exported now. */
+  current_validation_verdict: Verdict;
+  /** Review reasons recorded with the committed machine verdict. */
+  original_review_reasons: string[];
+  /** Review reasons from live validation of the values exported now. */
+  current_review_reasons: string[];
+  /** True when the exported values differ from the committed sample. */
+  edited: boolean;
   human_decision: HumanDecision;
-  review_reasons: string[];
+  /** True when a human decision exists but the values changed after it was recorded. */
+  human_decision_stale: boolean;
   fields: Record<string, unknown>;
   line_items: unknown[];
 }
@@ -21,9 +36,13 @@ export const CSV_HEADER = [
   "sample_id",
   "doc_type",
   "tier",
-  "machine_verdict",
+  "original_machine_verdict",
+  "current_validation_verdict",
+  "original_review_reasons",
+  "current_review_reasons",
+  "edited",
   "human_decision",
-  "review_reasons",
+  "human_decision_stale",
   "fields_json",
   "line_items_json",
 ] as const;
@@ -45,11 +64,15 @@ export function buildCsv(rows: ExportRow[]): string {
   for (const row of rows) {
     const cells = [
       row.sample_id,
-      row.doc_type,
+      row.doc_type ?? "",
       row.tier ?? "",
-      row.machine_verdict,
+      row.original_machine_verdict,
+      row.current_validation_verdict,
+      row.original_review_reasons.join("|"),
+      row.current_review_reasons.join("|"),
+      String(row.edited),
       row.human_decision ?? "",
-      row.review_reasons.join("|"),
+      String(row.human_decision_stale),
       JSON.stringify(row.fields),
       JSON.stringify(row.line_items),
     ];

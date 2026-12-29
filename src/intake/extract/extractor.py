@@ -13,11 +13,12 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from intake import paths
-from intake.extract.validators import ValidationOutcome, validate_extraction
+from intake.extract.validators import ValidationOutcome, contract_parts, validate_extraction
 from intake.llm.cache import ChatCache, request_key
 from intake.llm.client import ChatResult
 
@@ -26,6 +27,15 @@ SYSTEM_PROMPT = (
     "You are a precise data-extraction engine. Output only one JSON object and no other text."
 )
 MAX_REPAIR_ISSUES = 20
+
+# Printed totals are authoritative: repair may fix line items and other
+# fields, but must never rewrite these scalars from the first schema-valid
+# answer.
+AUTHORITATIVE_FIELDS: dict[str, tuple[str, ...]] = {
+    "invoice": ("net_amount", "vat_rate", "vat_amount", "gross_amount", "currency"),
+    "purchase_order": ("net_amount", "vat_rate", "vat_amount", "gross_amount", "currency"),
+    "delivery_note": ("total_quantity",),
+}
 
 
 # -- prompt -----------------------------------------------------------------
@@ -258,29 +268,34 @@ def build_repair_prompt(outcome: ValidationOutcome) -> str:
     return "\n".join(lines)
 
 
-def _model_parts(outcome: ValidationOutcome) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    if outcome.model is None:
-        return {}, []
-    data = outcome.model.model_dump(mode="json")
-    line_items = data.pop("line_items", [])
-    return data, line_items
+def _same_authoritative_value(field: str, repaired: Any, initial: Any) -> bool:
+    if field == "currency":
+        return isinstance(repaired, str) and isinstance(initial, str) and repaired.strip() == initial.strip()
+    try:
+        return Decimal(str(repaired).strip()) == Decimal(str(initial).strip())
+    except (InvalidOperation, ValueError):
+        return repaired == initial
 
 
-def _raw_parts(raw: Any) -> tuple[dict[str, Any], list[Any]]:
-    """Best-effort passthrough of the parsed payload when no model was built.
-
-    The reviewer (and the eval) should see what the model extracted even when
-    the verdict is ``needs_review`` because of missing/schema issues; only an
-    unparseable payload yields empty containers.
-    """
-    if not isinstance(raw, dict):
-        return {}, []
-    fields = raw.get("fields")
-    items = raw.get("line_items")
-    return (
-        dict(fields) if isinstance(fields, dict) else {},
-        list(items) if isinstance(items, list) else [],
-    )
+def _lock_authoritative_fields(
+    initial: ValidationOutcome, repaired_raw: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Overlay the first schema-valid answer's printed totals onto the repair."""
+    initial_fields, _ = contract_parts(initial, {})
+    repaired_fields = repaired_raw.get("fields")
+    merged_fields = dict(repaired_fields) if isinstance(repaired_fields, dict) else {}
+    locked: list[str] = []
+    for field in AUTHORITATIVE_FIELDS.get(initial.doc_type or "", ()):
+        if field not in initial_fields:
+            continue
+        initial_value = initial_fields[field]
+        repaired_value = merged_fields.get(field)
+        if not _same_authoritative_value(field, repaired_value, initial_value):
+            locked.append(field)
+        merged_fields[field] = initial_value
+    merged = dict(repaired_raw)
+    merged["fields"] = merged_fields
+    return merged, locked
 
 
 def extract_document(
@@ -325,6 +340,7 @@ def extract_document(
     final_raw: Any = raw
     llm_calls = 1
     repair_used = False
+    locked_totals: list[str] = []
 
     # A missing/null required field is a human-review signal, not a formatting
     # error: never ask the model to fill it (it would invent a plausible value
@@ -351,16 +367,22 @@ def extract_document(
         if second.allowance is not None:
             allowances.append(second.allowance)
         raw2, parse_error2 = parse_llm_json(second.content)
-        final = validate_extraction(raw2, parse_error=parse_error2)
+        repaired = validate_extraction(raw2, parse_error=parse_error2)
+        final = repaired
         final_raw = raw2
+        # Printed totals from a schema-valid first answer are authoritative:
+        # overlay them onto a schema-valid repair and re-validate the merged
+        # payload. If line items and printed totals now disagree, the normal
+        # validators land the document in needs_review.
+        if outcome.model is not None and repaired.model is not None and isinstance(raw2, dict):
+            merged, locked_totals = _lock_authoritative_fields(outcome, raw2)
+            final = validate_extraction(merged)
+            final_raw = merged
 
     latency_ms = int(round((time.perf_counter() - started) * 1000))
     allowance_total = round(sum(allowances), 12) if allowances else None
     verdict = "auto_approved" if final.ok else "needs_review"
-    if final.model is not None:
-        fields, line_items = _model_parts(final)
-    else:
-        fields, line_items = _raw_parts(final_raw)
+    fields, line_items = contract_parts(final, final_raw)
     trace: dict[str, Any] = {
         "trace_id": trace_id,
         "doc_id": doc_id,
@@ -379,6 +401,7 @@ def extract_document(
         "validation_errors_initial": initial_reasons,
         "validation_errors_final": final.reasons,
         "verdict": verdict,
+        "locked_totals": locked_totals,
     }
     return ExtractionResult(
         doc_id=doc_id,

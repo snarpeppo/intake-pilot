@@ -47,7 +47,7 @@ def load_split(
             raise FileNotFoundError(
                 f"held-out manifest not found at {base / 'manifest.json'}; generate it first"
             ) from exc
-        return manifest["docs"], base, base / "ocr"
+        return manifest["docs"], base, base / "ocr" / "heldout"
     raise ValueError(f"unknown split: {split!r}")
 
 

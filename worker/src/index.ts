@@ -124,7 +124,7 @@ export default {
         headers: {
           "content-type": "application/json",
           "x-intake-demo-key": env.INTAKE_DEMO_KEY,
-          "user-agent": "intake-pilot-gate/0.1",
+          "user-agent": "intake-pilot-gate/0.2",
         },
         body,
       });

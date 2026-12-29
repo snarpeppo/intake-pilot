@@ -55,10 +55,10 @@ REASON_CODES: frozenset[str] = frozenset(
 )
 
 DOC_NO_PATTERNS: dict[tuple[str, str], re.Pattern[str]] = {
-    ("invoice", "invoice_no"): re.compile(r"RE-\d{4}-\d{4}"),
-    ("delivery_note", "delivery_note_no"): re.compile(r"LS-\d{4}-\d{4}"),
-    ("delivery_note", "related_order_no"): re.compile(r"PO-\d{4}-\d{4}"),
-    ("purchase_order", "po_no"): re.compile(r"PO-\d{4}-\d{4}"),
+    ("invoice", "invoice_no"): re.compile(r"RE-[0-9]{4}-[0-9]{4}"),
+    ("delivery_note", "delivery_note_no"): re.compile(r"LS-[0-9]{4}-[0-9]{4}"),
+    ("delivery_note", "related_order_no"): re.compile(r"PO-[0-9]{4}-[0-9]{4}"),
+    ("purchase_order", "po_no"): re.compile(r"PO-[0-9]{4}-[0-9]{4}"),
 }
 
 
@@ -80,17 +80,17 @@ def normalize_vat_id(value: str) -> str:
 
 
 def iban_is_valid(value: str) -> bool:
-    """DE IBAN: ^DE\\d{20}$ and mod-97 == 1 (rearranged: bban + 1314 + check)."""
+    """DE IBAN: ^DE[0-9]{20}$ and mod-97 == 1 (rearranged: bban + 1314 + check)."""
     iban = normalize_iban(value)
-    if not re.fullmatch(r"DE\d{20}", iban):
+    if not re.fullmatch(r"DE[0-9]{20}", iban):
         return False
     return int(iban[4:] + "1314" + iban[2:4]) % 97 == 1
 
 
 def vat_id_is_valid(value: str) -> bool:
-    """German VAT ID: ^DE\\d{9}$ + ISO 7064 MOD 11,10 over the first 8 digits."""
+    """German VAT ID: ^DE[0-9]{9}$ + ISO 7064 MOD 11,10 over the first 8 digits."""
     vat = normalize_vat_id(value)
-    if not re.fullmatch(r"DE\d{9}", vat):
+    if not re.fullmatch(r"DE[0-9]{9}", vat):
         return False
     p = 10
     for ch in vat[2:10]:
@@ -103,6 +103,16 @@ def vat_id_is_valid(value: str) -> bool:
 
 _KNOWN_SUPPLIERS_NORMALIZED = frozenset(normalize_name(name) for name in KNOWN_SUPPLIERS)
 _BUYER_NAME_NORMALIZED = normalize_name(BUYER_NAME)
+
+# Authoritative supplier master data (must match intake.generate.content.SUPPLIERS).
+SUPPLIER_MASTER: dict[str, tuple[str, str]] = {
+    normalize_name("Alpha Rohrtechnik GmbH"): ("DE812345673", "DE09999999991002345678"),
+    normalize_name("Beta Armaturen AG"): ("DE274913653", "DE30999999992003456789"),
+    normalize_name("Gamma Werkzeuge GmbH"): ("DE551028474", "DE30999999993004567890"),
+    normalize_name("Delta Dichtungen GmbH"): ("DE390184624", "DE35999999994005678901"),
+    normalize_name("Epsilon Stahl GmbH"): ("DE704561232", "DE90999999995006789012"),
+    normalize_name("Zeta Heiztechnik GmbH"): ("DE163902585", "DE63999999996007890123"),
+}
 
 
 @dataclass(frozen=True)
@@ -203,6 +213,27 @@ def validate_model(doc_type: str, model: DocModel) -> list[Issue]:
         _check_date(issues, model.invoice_date, "invoice_date")
         _check_supplier(issues, model.supplier_name)
         _check_buyer(issues, model.buyer_name)
+        master = SUPPLIER_MASTER.get(normalize_name(model.supplier_name))
+        if master is not None:
+            master_vat, master_iban = master
+            if normalize_vat_id(model.supplier_vat_id) != master_vat:
+                issues.append(
+                    Issue(
+                        "vat_id",
+                        "supplier_vat_id",
+                        f"supplier_vat_id {model.supplier_vat_id!r} does not match master data "
+                        f"for supplier {model.supplier_name!r}",
+                    )
+                )
+            if normalize_iban(model.supplier_iban) != master_iban:
+                issues.append(
+                    Issue(
+                        "iban",
+                        "supplier_iban",
+                        f"supplier_iban {model.supplier_iban!r} does not match master data "
+                        f"for supplier {model.supplier_name!r}",
+                    )
+                )
         if not vat_id_is_valid(model.supplier_vat_id):
             issues.append(
                 Issue("vat_id", "supplier_vat_id", f"invalid VAT ID format/checksum: {model.supplier_vat_id!r}")
@@ -301,7 +332,7 @@ def validate_extraction(raw: Any, *, parse_error: str | None = None) -> Validati
         for index, item in enumerate(line_items):
             if not isinstance(item, dict):
                 issues.append(
-                    Issue("missing_field", f"line_items[{index}]", "line item must be a JSON object")
+                    Issue("schema_invalid", f"line_items[{index}]", "line item must be a JSON object")
                 )
                 continue
             for name in REQUIRED_ITEM_FIELDS[doc_type]:
@@ -326,6 +357,43 @@ def validate_extraction(raw: Any, *, parse_error: str | None = None) -> Validati
             loc = ".".join(str(part) for part in error.get("loc", ())) or "(root)"
             schema_issues.append(Issue("schema_invalid", loc, str(error.get("msg", "invalid value"))))
         return ValidationOutcome(doc_type, None, tuple(schema_issues))
+    except Exception as exc:  # defensive: never raise on untrusted JSON payloads
+        return ValidationOutcome(
+            doc_type, None, (Issue("schema_invalid", "(root)", f"invalid value: {str(exc)[:250]}"),)
+        )
 
-    semantic = validate_model(doc_type, model)
+    try:
+        semantic = validate_model(doc_type, model)
+    except Exception as exc:  # defensive: bounded grammar should make this unreachable
+        return ValidationOutcome(
+            doc_type,
+            model,
+            (Issue("schema_invalid", "(root)", f"validation failed: {str(exc)[:250]}"),),
+        )
     return ValidationOutcome(doc_type, model, tuple(semantic))
+
+
+def contract_parts(
+    outcome: ValidationOutcome, raw: Any
+) -> tuple[dict[str, Any], list[Any]]:
+    """Normalized contract output for an extraction outcome.
+
+    Schema-valid outcomes (even with semantic issues) are serialized from the
+    Pydantic model: canonical field set, extra keys dropped, dates as ISO
+    strings and decimals as JSON strings preserving trailing zeros. Outcomes
+    without a model (missing/schema/unknown/doc parse failures) pass the raw
+    parsed payload through best-effort so the reviewer sees what the model
+    returned; only an unparseable payload yields empty containers.
+    """
+    if outcome.model is not None:
+        data = outcome.model.model_dump(mode="json")
+        line_items = data.pop("line_items", [])
+        return data, line_items
+    if not isinstance(raw, dict):
+        return {}, []
+    fields = raw.get("fields")
+    items = raw.get("line_items")
+    return (
+        dict(fields) if isinstance(fields, dict) else {},
+        list(items) if isinstance(items, list) else [],
+    )

@@ -6,7 +6,13 @@ import { POST } from "./route";
 const API_KEY = "sk-test-secret-key-never-leak";
 const DEMO_KEY = "demo-shared-secret";
 const CHAT_URL = "https://opencode.ai/zen/go/v1/chat/completions";
-const SAMPLE_ID = "tune-inv-002";
+// Derive live ids from samples.json so they always match the configured live set.
+const SAMPLE_ID =
+  samplesData.live.find((sample) => sample.doc_type === "invoice")?.sample_id ?? "tune-inv-002";
+const DELIVERY_SAMPLE_ID =
+  samplesData.live.find((sample) => sample.doc_type === "delivery_note")?.sample_id ??
+  "tune-ddl-003";
+const PRECOMPUTED_SAMPLE_ID = samplesData.precomputed[0]?.sample_id ?? "tune-inv-041";
 
 const validInvoicePayload = {
   doc_type: "invoice",
@@ -166,7 +172,7 @@ describe("POST /api/extract — gates and request validation", () => {
     const fetchMock = stubFetch();
     const cases: unknown[] = [
       { sample_id: "does-not-exist" },
-      { sample_id: "tune-inv-004" }, // precomputed, not one of the 3 live ids
+      { sample_id: PRECOMPUTED_SAMPLE_ID }, // precomputed, not one of the 3 live ids
       { sample_id: SAMPLE_ID, extra: true },
       { sample_id: 42 },
       { sample_id: SAMPLE_ID, note: "ignored?" },
@@ -222,6 +228,7 @@ describe("POST /api/extract — happy path", () => {
         repair_used: false,
         llm_calls: 1,
         model: "deepseek-v4.1-flash",
+        locked_totals: [],
       },
     });
     expect(body.trace.latency_ms).toBeGreaterThanOrEqual(0);
@@ -239,7 +246,7 @@ describe("POST /api/extract — happy path", () => {
     expect(headerOf(init, "x-opencode-session")).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     );
-    expect(headerOf(init, "user-agent")).toBe("gb-intake-pilot/0.1");
+    expect(headerOf(init, "user-agent")).toBe("intake-pilot-web/0.2");
     expect(headerOf(init, "content-type")).toBe("application/json");
 
     const requestBody = JSON.parse(String(init?.body));
@@ -290,13 +297,68 @@ describe("POST /api/extract — happy path", () => {
         { status: 200 },
       ),
     );
-    const res = await POST(makeRequest({ sample_id: "tune-ddl-004" }));
-    // tune-ddl-004 is a delivery note, so an invoice payload still yields a
-    // validated verdict (needs_review) — the allowance/cost handling is the point.
+    // The invoice payload matches the requested invoice live sample; the
+    // allowance/cost handling is the point of this test.
+    const res = await POST(makeRequest({ sample_id: SAMPLE_ID }));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.trace.allowance).toBeNull();
     expect(body.trace.total_tokens).toBe(15);
+  });
+});
+
+describe("POST /api/extract — doc_type must match the requested live sample", () => {
+  it("fails closed with 502 when a delivery-note request returns an invoice payload", async () => {
+    const fetchMock = stubFetch();
+    fetchMock.mockResolvedValueOnce(providerResponse(JSON.stringify(validInvoicePayload)));
+
+    const res = await POST(makeRequest({ sample_id: DELIVERY_SAMPLE_ID }));
+    expect(res.status).toBe(502);
+    expect(res.headers.get("content-type")).toContain("application/json");
+
+    const text = await res.text();
+    const body = JSON.parse(text);
+    expect(body).toEqual({ error: "Extraction type does not match the requested sample." });
+    // The mismatched payload must never be returned.
+    expect(body).not.toHaveProperty("fields");
+    expect(body).not.toHaveProperty("line_items");
+    expect(body).not.toHaveProperty("verdict");
+    expect(body).not.toHaveProperty("trace");
+    expect(text).not.toContain("RE-2026-3830");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("also rejects a mismatched non-null doc_type when repair was used", async () => {
+    const fetchMock = stubFetch();
+    const badGross = structuredClone(validInvoicePayload);
+    badGross.fields.gross_amount = "0.01";
+    fetchMock
+      .mockResolvedValueOnce(providerResponse(JSON.stringify(badGross)))
+      .mockResolvedValueOnce(providerResponse(JSON.stringify(validInvoicePayload)));
+
+    const res = await POST(makeRequest({ sample_id: DELIVERY_SAMPLE_ID }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      error: "Extraction type does not match the requested sample.",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a null doc_type (unparseable extraction) through as needs_review", async () => {
+    const fetchMock = stubFetch();
+    fetchMock
+      .mockResolvedValueOnce(providerResponse("not json at all"))
+      .mockResolvedValueOnce(providerResponse("still not json"));
+
+    const res = await POST(makeRequest({ sample_id: DELIVERY_SAMPLE_ID }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.doc_type).toBeNull();
+    expect(body.verdict).toBe("needs_review");
+    expect(body.review_reasons).toEqual(["json_invalid"]);
+    expect(body.trace.repair_used).toBe(true);
+    expect(body.trace.llm_calls).toBe(2);
+    expect(body.trace.locked_totals).toEqual([]);
   });
 });
 
@@ -370,10 +432,10 @@ describe("POST /api/extract — repair and errors", () => {
 
   it("repairs a semantic failure and keeps the validator verdict", async () => {
     const fetchMock = stubFetch();
-    const badGross = structuredClone(validInvoicePayload);
-    badGross.fields.gross_amount = "0.01";
+    const badDocNo = structuredClone(validInvoicePayload);
+    badDocNo.fields.invoice_no = "LS-2026-3830";
     fetchMock
-      .mockResolvedValueOnce(providerResponse(JSON.stringify(badGross)))
+      .mockResolvedValueOnce(providerResponse(JSON.stringify(badDocNo)))
       .mockResolvedValueOnce(providerResponse(JSON.stringify(validInvoicePayload)));
 
     const res = await POST(makeRequest({ sample_id: SAMPLE_ID }));
@@ -382,11 +444,47 @@ describe("POST /api/extract — repair and errors", () => {
     expect(body.verdict).toBe("auto_approved");
     expect(body.trace.repair_used).toBe(true);
     expect(body.trace.llm_calls).toBe(2);
+    expect(body.trace.locked_totals).toEqual([]);
 
     const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
     const repairPrompt: string = secondBody.messages[3].content;
-    expect(repairPrompt).toContain("- [gross] gross_amount:");
-    expect(secondBody.messages[2].content).toBe(JSON.stringify(badGross));
+    expect(repairPrompt).toContain("- [doc_no] invoice_no:");
+    expect(secondBody.messages[2].content).toBe(JSON.stringify(badDocNo));
+  });
+
+  it("locks printed totals a repair tries to change and returns needs_review", async () => {
+    const fetchMock = stubFetch();
+    const badDocNo = structuredClone(validInvoicePayload);
+    badDocNo.fields.invoice_no = "LS-2026-3830";
+    // Valid 33.00 / 6.27 / 39.27 totals, one line item that matches them.
+    badDocNo.fields.net_amount = "33.00";
+    badDocNo.fields.vat_amount = "6.27";
+    badDocNo.fields.gross_amount = "39.27";
+    badDocNo.line_items = [
+      { description: "Testartikel", quantity: "3", unit_price: "11.00", line_total: "33.00" },
+    ];
+    const repaired = structuredClone(badDocNo);
+    repaired.fields.invoice_no = validInvoicePayload.fields.invoice_no;
+    repaired.fields.net_amount = "33.99";
+    repaired.fields.vat_amount = "6.46";
+    repaired.fields.gross_amount = "40.45";
+    repaired.line_items = [
+      { description: "Testartikel", quantity: "3", unit_price: "11.33", line_total: "33.99" },
+    ];
+    fetchMock
+      .mockResolvedValueOnce(providerResponse(JSON.stringify(badDocNo)))
+      .mockResolvedValueOnce(providerResponse(JSON.stringify(repaired)));
+
+    const res = await POST(makeRequest({ sample_id: SAMPLE_ID }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.verdict).toBe("needs_review");
+    expect(body.review_reasons).toEqual(["lines_sum"]);
+    expect(body.trace.locked_totals).toEqual(["net_amount", "vat_amount", "gross_amount"]);
+    expect(body.fields.net_amount).toBe("33.00");
+    expect(body.fields.vat_amount).toBe("6.27");
+    expect(body.fields.gross_amount).toBe("39.27");
+    expect(body.line_items[0].line_total).toBe("33.99");
   });
 
   it("returns the validator verdict after repair when the second answer is still wrong", async () => {
@@ -404,6 +502,7 @@ describe("POST /api/extract — repair and errors", () => {
     expect(body.review_reasons).toEqual(["gross"]);
     expect(body.trace.repair_used).toBe(true);
     expect(body.trace.llm_calls).toBe(2);
+    expect(body.trace.locked_totals).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2); // never a second repair
   });
 

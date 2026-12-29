@@ -25,11 +25,94 @@ interface CheckVector {
   valid: boolean;
 }
 
+interface OutputCase {
+  name: string;
+  raw: unknown;
+  fields: Record<string, unknown>;
+  line_items: unknown[];
+}
+
 interface Vectors {
   version: number;
   iban_checks: CheckVector[];
   vat_id_checks: CheckVector[];
   payload_cases: PayloadCase[];
+  output_cases: OutputCase[];
+}
+
+const SCALAR_KEYS: Record<string, string[]> = {
+  invoice: [
+    "invoice_no",
+    "invoice_date",
+    "supplier_name",
+    "supplier_vat_id",
+    "supplier_iban",
+    "buyer_name",
+    "net_amount",
+    "vat_rate",
+    "vat_amount",
+    "gross_amount",
+    "currency",
+  ],
+  delivery_note: [
+    "delivery_note_no",
+    "delivery_date",
+    "supplier_name",
+    "related_order_no",
+    "buyer_name",
+    "total_quantity",
+  ],
+  purchase_order: [
+    "po_no",
+    "po_date",
+    "supplier_name",
+    "buyer_name",
+    "buyer_vat_id",
+    "net_amount",
+    "vat_rate",
+    "vat_amount",
+    "gross_amount",
+    "currency",
+  ],
+};
+const LINE_KEYS: Record<string, string[]> = {
+  invoice: ["description", "quantity", "unit_price", "line_total"],
+  delivery_note: ["description", "quantity", "unit"],
+  purchase_order: ["description", "quantity", "unit", "unit_price", "line_total"],
+};
+const SCALAR_DECIMALS: Record<string, Set<string>> = {
+  invoice: new Set(["net_amount", "vat_rate", "vat_amount", "gross_amount"]),
+  delivery_note: new Set(["total_quantity"]),
+  purchase_order: new Set(["net_amount", "vat_rate", "vat_amount", "gross_amount"]),
+};
+const LINE_DECIMALS = new Set(["quantity", "unit_price", "line_total"]);
+
+function normalizedValue(key: string, value: unknown, decimals: Set<string>): unknown {
+  // For grammar-valid decimals the canonical form is the trimmed string
+  // (trailing zeros preserved, e.g. "7.00" stays "7.00").
+  return decimals.has(key) && typeof value === "string" ? value.trim() : value;
+}
+
+/** Expected contract-shaped output for a schema-valid payload (keys filtered, decimals trimmed). */
+function expectedNormalized(raw: unknown): {
+  fields: Record<string, unknown>;
+  line_items: unknown[];
+} {
+  const object = raw as Record<string, unknown>;
+  const docType = object.doc_type as string;
+  const rawFields = object.fields as Record<string, unknown>;
+  const fields: Record<string, unknown> = {};
+  for (const key of SCALAR_KEYS[docType]) {
+    fields[key] = normalizedValue(key, rawFields[key], SCALAR_DECIMALS[docType]);
+  }
+  const lineItems = (object.line_items as Record<string, unknown>[]).map((item) => {
+    const row: Record<string, unknown> = {};
+    for (const key of LINE_KEYS[docType]) {
+      row[key] = normalizedValue(key, item[key], LINE_DECIMALS);
+    }
+    return row;
+  });
+  return { fields, line_items: lineItems };
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -105,6 +188,7 @@ describe("validation vectors parity (evals/validation_vectors.json)", () => {
   it("loads the shared vectors file", () => {
     expect(vectors.version).toBe(1);
     expect(vectors.payload_cases.length).toBeGreaterThanOrEqual(25);
+    expect(vectors.output_cases.length).toBeGreaterThanOrEqual(5);
     expect(vectors.iban_checks.length).toBeGreaterThanOrEqual(5);
     expect(vectors.vat_id_checks.length).toBeGreaterThanOrEqual(5);
   });
@@ -118,12 +202,29 @@ describe("validation vectors parity (evals/validation_vectors.json)", () => {
       // reasons are always sorted and unique
       expect(result.review_reasons).toEqual([...new Set(result.review_reasons)].sort());
 
-      // Best-effort passthrough applies at every stage (including unknown
-      // doc type, missing fields and schema failures).
-      const expected = expectedPassthrough(testCase.raw);
-      expect(result.fields).toEqual(expected.fields);
-      expect(result.line_items).toEqual(expected.line_items);
-      expect(result.schemaValid).toBe(!testCase.reasons.some((code) => STAGE_CODES.has(code)));
+      const schemaValid = !testCase.reasons.some((code) => STAGE_CODES.has(code));
+      expect(result.schemaValid).toBe(schemaValid);
+      if (schemaValid) {
+        // Schema-valid payloads (including semantic failures) are normalized:
+        // contract keys only, extras dropped, decimals canonical.
+        const expected = expectedNormalized(testCase.raw);
+        expect(result.fields).toEqual(expected.fields);
+        expect(result.line_items).toEqual(expected.line_items);
+      } else {
+        // Raw best-effort passthrough for json/unknown/missing/schema stages.
+        const expected = expectedPassthrough(testCase.raw);
+        expect(result.fields).toEqual(expected.fields);
+        expect(result.line_items).toEqual(expected.line_items);
+      }
+    },
+  );
+
+  it.each(vectors.output_cases.map((testCase) => [testCase.name, testCase] as const))(
+    "output case: %s",
+    (_name, testCase) => {
+      const result = validateExtraction(testCase.raw);
+      expect(result.fields).toEqual(testCase.fields);
+      expect(result.line_items).toEqual(testCase.line_items);
     },
   );
 
@@ -253,7 +354,7 @@ describe("stage semantics", () => {
     expect(result.line_items).toEqual(raw.line_items);
   });
 
-  it("ignores unknown extra keys in fields, line items and payload", () => {
+  it("drops unknown extra keys and returns the normalized contract", () => {
     const raw = structuredClone(cleanInvoice) as Record<string, unknown>;
     raw.extra_top_level = { anything: true };
     (raw.fields as Record<string, unknown>).unexpected = "ignored";
@@ -261,37 +362,94 @@ describe("stage semantics", () => {
     const result = validateExtraction(raw);
     expect(result.review_reasons).toEqual([]);
     expect(result.verdict).toBe("auto_approved");
+    expect(result.schemaValid).toBe(true);
+    expect(result.fields).not.toHaveProperty("unexpected");
+    expect(result.fields).toEqual(cleanInvoice.fields);
+    expect(result.line_items).toEqual(cleanInvoice.line_items);
+    expect(result.line_items[0]).not.toHaveProperty("note");
   });
 
-  it("accepts JSON numbers for decimals", () => {
+  it("rejects JSON numbers and every non-grammar decimal string as schema_invalid", () => {
+    const asNumber = structuredClone(cleanInvoice);
+    (asNumber.line_items[0] as Record<string, unknown>).quantity = 7;
+    expect(validateExtraction(asNumber).review_reasons).toEqual(["schema_invalid"]);
+
+    const badDecimals: unknown[] = [
+      6356.09,
+      true,
+      Number.NaN,
+      "6.35609E3",
+      "06356.09",
+      "-1.00",
+      "9".repeat(5000),
+      "1,5",
+      "1_000",
+      "NaN",
+      "Infinity",
+      "10.12345",
+      "  ",
+      {},
+      ["1.00"],
+    ];
+    for (const bad of badDecimals) {
+      const raw = structuredClone(cleanInvoice);
+      (raw.fields as Record<string, unknown>).net_amount = bad;
+      expect({ bad, reasons: validateExtraction(raw).review_reasons }).toEqual({
+        bad,
+        reasons: ["schema_invalid"],
+      });
+    }
+  });
+
+  it("trims decimal whitespace and preserves trailing zeros in normalized output", () => {
     const raw = structuredClone(cleanInvoice);
-    (raw.line_items[0] as Record<string, unknown>).quantity = 7;
-    (raw.line_items[0] as Record<string, unknown>).unit_price = 464.24;
-    (raw.line_items[0] as Record<string, unknown>).line_total = 3249.68;
+    raw.fields.net_amount = ` ${raw.fields.net_amount} `;
+    (raw.line_items[0] as Record<string, unknown>).quantity = "7.00";
     const result = validateExtraction(raw);
     expect(result.review_reasons).toEqual([]);
-  });
-
-  it("rejects boolean and non-finite decimal values as schema_invalid", () => {
-    const raw = structuredClone(cleanInvoice);
-    (raw.fields as Record<string, unknown>).net_amount = true;
-    expect(validateExtraction(raw).review_reasons).toEqual(["schema_invalid"]);
-    (raw.fields as Record<string, unknown>).net_amount = Number.NaN;
-    expect(validateExtraction(raw).review_reasons).toEqual(["schema_invalid"]);
+    expect(result.schemaValid).toBe(true);
+    expect(result.fields.net_amount).toBe(cleanInvoice.fields.net_amount);
+    expect((result.line_items[0] as Record<string, unknown>).quantity).toBe("7.00");
   });
 
   it("rejects impossible calendar dates and non-ISO dates as schema_invalid", () => {
-    for (const badDate of ["2026-02-30", "2026-13-01", "17.03.2026", "2026-2-4", "2026-02-14T00:00:00"]) {
+    for (const badDate of [
+      "2026-02-30",
+      "2026-13-01",
+      "17.03.2026",
+      "2026-2-4",
+      "2026-02-14T00:00:00",
+      "٢٠٢٦-٠٢-١٤",
+    ]) {
       const raw = structuredClone(cleanInvoice);
       raw.fields.invoice_date = badDate;
       expect(validateExtraction(raw).review_reasons).toEqual(["schema_invalid"]);
     }
+    const numericDate = structuredClone(cleanInvoice) as unknown as {
+      fields: Record<string, unknown>;
+    };
+    numericDate.fields.invoice_date = 1771027200;
+    expect(validateExtraction(numericDate).review_reasons).toEqual(["schema_invalid"]);
     const leap = structuredClone(cleanInvoice);
     leap.fields.invoice_date = "2028-02-29";
     expect(validateExtraction(leap).review_reasons).toEqual([]);
   });
 
-  it("treats empty description and negative money as schema_invalid", () => {
+  it("treats empty/whitespace-only descriptions and negative money as schema_invalid", () => {
+    for (const badDescription of ["", "   \t ", "\u00a0"]) {
+      const raw = structuredClone(cleanInvoice);
+      (raw.line_items[0] as Record<string, unknown>).description = badDescription;
+      expect(validateExtraction(raw).review_reasons).toEqual(["schema_invalid"]);
+    }
+    // Non-whitespace descriptions keep their surrounding spaces untouched.
+    const spaced = structuredClone(cleanInvoice);
+    (spaced.line_items[0] as Record<string, unknown>).description = "  Beibehaltener Text  ";
+    const spacedResult = validateExtraction(spaced);
+    expect(spacedResult.review_reasons).toEqual([]);
+    expect((spacedResult.line_items[0] as Record<string, unknown>).description).toBe(
+      "  Beibehaltener Text  ",
+    );
+
     const emptyDesc = structuredClone(cleanInvoice);
     (emptyDesc.line_items[0] as Record<string, unknown>).description = "";
     expect(validateExtraction(emptyDesc).review_reasons).toEqual(["schema_invalid"]);
@@ -299,6 +457,126 @@ describe("stage semantics", () => {
     const negative = structuredClone(cleanInvoice);
     negative.fields.net_amount = "-1.00";
     expect(validateExtraction(negative).review_reasons).toEqual(["schema_invalid"]);
+  });
+
+  it("reports non-object line items as schema_invalid (not missing_field)", () => {
+    for (const badItem of ["not an object", null, 7, []]) {
+      const raw = structuredClone(cleanInvoice) as unknown as {
+        doc_type: string;
+        fields: Record<string, unknown>;
+        line_items: unknown[];
+      };
+      raw.line_items = [badItem];
+      expect(validateExtraction(raw).review_reasons).toEqual(["schema_invalid"]);
+    }
+    const nullItems = structuredClone(cleanInvoice) as unknown as {
+      doc_type: string;
+      fields: Record<string, unknown>;
+      line_items: unknown;
+    };
+    nullItems.line_items = null;
+    expect(validateExtraction(nullItems).review_reasons).toEqual(["missing_field"]);
+  });
+
+  it("enforces the supplier master: valid checksums from another supplier are rejected", () => {
+    const raw = structuredClone(cleanInvoice);
+    // Delta Dichtungen GmbH with Beta Armaturen AG's valid VAT ID + IBAN.
+    raw.fields.supplier_vat_id = "DE274913653";
+    raw.fields.supplier_iban = "DE30999999992003456789";
+    const result = validateExtraction(raw);
+    expect(result.review_reasons).toEqual(["iban", "vat_id"]);
+    expect(
+      result.issues
+        .filter((issue) => issue.message.includes("master data"))
+        .map((issue) => issue.field)
+        .sort(),
+    ).toEqual(["supplier_iban", "supplier_vat_id"]);
+
+    // Unknown supplier: master check is skipped; valid IDs only fail party.
+    const unknown = structuredClone(raw);
+    unknown.fields.supplier_name = "Niemand AG";
+    expect(validateExtraction(unknown).review_reasons).toEqual(["party"]);
+
+    // Same supplier with normalized (case/whitespace) identifiers still passes.
+    const normalized = structuredClone(cleanInvoice);
+    normalized.fields.supplier_vat_id = " de390184624 ";
+    normalized.fields.supplier_iban = "de35 9999 9999 4005 6789 01";
+    expect(validateExtraction(normalized).review_reasons).toEqual([]);
+  });
+
+  it("never throws on hostile payloads and always returns sorted unique reasons", () => {
+    type MutablePayload = {
+      doc_type: unknown;
+      fields: Record<string, unknown>;
+      line_items: unknown;
+    };
+    const base = cleanInvoice as unknown as MutablePayload;
+    const hostile: unknown[] = [
+      null,
+      [],
+      "not json",
+      42,
+      { doc_type: ["invoice"], fields: {}, line_items: [] },
+      { doc_type: { x: 1 }, fields: {}, line_items: [] },
+    ];
+    const variations: Array<[string, unknown]> = [
+      ["net_amount", "9".repeat(10000)],
+      ["net_amount", "1E+999999"],
+      ["net_amount", "NaN"],
+      ["net_amount", "-Infinity"],
+      ["net_amount", 10 ** 50],
+      ["net_amount", true],
+      ["net_amount", { nested: { deep: ["1.00"] } }],
+      ["invoice_date", 10 ** 30],
+      ["invoice_date", { $date: "2026-02-14" }],
+      ["invoice_no", { nested: { deep: true } }],
+      ["supplier_name", ["Alpha Rohrtechnik GmbH"]],
+      ["currency", { code: "EUR" }],
+    ];
+    for (const [field, value] of variations) {
+      const raw = structuredClone(base);
+      raw.fields[field] = value;
+      hostile.push(raw);
+    }
+    const lineItemVariations: unknown[] = [
+      ["not-an-object"],
+      [null],
+      [
+        {
+          description: { nested: true },
+          quantity: "1",
+          unit_price: "1.00",
+          line_total: "1.00",
+        },
+      ],
+      [
+        {
+          description: "x",
+          quantity: { nested: "1" },
+          unit_price: ["1.00"],
+          line_total: "1.00",
+        },
+      ],
+      [
+        {
+          description: "x",
+          quantity: "9".repeat(5000),
+          unit_price: "9".repeat(5000),
+          line_total: "9".repeat(5000),
+        },
+      ],
+    ];
+    for (const items of lineItemVariations) {
+      const raw = structuredClone(base);
+      raw.line_items = items;
+      hostile.push(raw);
+    }
+    for (const raw of hostile) {
+      const result = validateExtraction(raw);
+      expect(Array.isArray(result.review_reasons)).toBe(true);
+      expect(result.review_reasons).toEqual([...new Set(result.review_reasons)].sort());
+      expect(["auto_approved", "needs_review"]).toContain(result.verdict);
+    }
   });
 
   it("enforces 1–5 rows for delivery notes and 1–6 for invoices/POs", () => {
@@ -381,15 +659,19 @@ describe("exact decimal arithmetic (ROUND_HALF_UP)", () => {
     expect(validateExtraction(invoiceWithTotals("0.05", "0.01", "0.06")).review_reasons).toEqual([]);
   });
 
-  it("handles amounts beyond IEEE-754 safe integers without float drift", () => {
-    const big = "90071992547409.93";
-    const vat = "17113678584007.89"; // 90071992547409.93 × 0.19 = 17113678584007.8867
-    const gross = "107185671131417.82";
-    expect(validateExtraction(invoiceWithTotals(big, vat, gross)).review_reasons).toEqual([]);
+  it("handles large bounded amounts without float drift (max 9 integer / 4 fraction digits)", () => {
+    const net = "1000000.05";
+    const vat = "190000.01"; // 1000000.05 × 0.19 = 190000.0095 → ROUND_HALF_UP 190000.01
+    const gross = "1190000.06";
+    expect(validateExtraction(invoiceWithTotals(net, vat, gross)).review_reasons).toEqual([]);
     // A VAT off by one cent also breaks reported net + VAT = gross.
     expect(
-      validateExtraction(invoiceWithTotals(big, "17113678584007.88", gross)).review_reasons,
+      validateExtraction(invoiceWithTotals(net, "190000.00", gross)).review_reasons,
     ).toEqual(["gross", "vat"]);
+    // Beyond the bounded grammar is schema_invalid, never an arithmetic throw.
+    expect(
+      validateExtraction(invoiceWithTotals("1000000000.00", vat, gross)).review_reasons,
+    ).toEqual(["schema_invalid"]);
   });
 });
 
@@ -474,8 +756,8 @@ describe("parseLlmJson ladder", () => {
 });
 
 describe("precomputed demo samples", () => {
-  it("all 6 precomputed samples validate as auto_approved and match the recorded contract", () => {
-    expect(samplesData.precomputed).toHaveLength(6);
+  it("all precomputed samples validate to their recorded verdict, reasons and contract", () => {
+    expect(samplesData.precomputed.length).toBeGreaterThanOrEqual(6);
     for (const sample of samplesData.precomputed) {
       const result = validateExtraction({
         doc_type: sample.doc_type,
@@ -487,7 +769,12 @@ describe("precomputed demo samples", () => {
         reasons: sample.review_reasons,
       });
       expect(result.verdict).toBe(sample.verdict);
-      expect(result.schemaValid).toBe(true);
+      expect(result.doc_type).toBe(sample.doc_type);
+      if (sample.verdict === "auto_approved") {
+        expect(result.schemaValid).toBe(true);
+      }
+      // Recorded samples are already contract-shaped (or raw passthrough when
+      // validation stops before schema), so both cases match the stored values.
       expect(result.fields).toEqual(sample.fields);
       expect(result.line_items).toEqual(sample.line_items);
     }

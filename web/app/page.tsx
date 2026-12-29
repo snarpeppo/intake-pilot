@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import samplesJson from "@/data/samples.json";
 import { DocReview } from "@/components/DocReview";
 import { ExportButtons } from "@/components/ExportButtons";
@@ -21,6 +21,7 @@ const SAMPLES: PrecomputedSample[] = data.precomputed;
 const LIVE_SAMPLES = data.live;
 
 const REPO_URL = "https://github.com/snarpeppo/intake-pilot";
+const QUEUE_NAV_SELECTOR = 'nav[aria-label="Sample queue"]';
 
 interface SampleData {
   fields: Record<string, unknown>;
@@ -36,6 +37,8 @@ function sameData(a: SampleData, b: SampleData): boolean {
 }
 
 function validateSample(sample: PrecomputedSample, sampleData: SampleData): ValidationResult {
+  // `doc_type` may be null (unparseable/unknown extraction); validateExtraction
+  // treats that as an ordinary unknown_doc_type needs_review outcome.
   return validateExtraction({
     doc_type: sample.doc_type,
     fields: sampleData.fields,
@@ -47,7 +50,10 @@ export default function Page() {
   const [selectedId, setSelectedId] = useState<string>(SAMPLES[0]?.sample_id ?? "");
   const [edits, setEdits] = useState<Record<string, SampleData>>({});
   const [decisions, setDecisions] = useState<Record<string, HumanDecision>>({});
-  const [editSignal, setEditSignal] = useState(0);
+  // Samples whose human decision was recorded before a later edit to the values.
+  const [decisionStale, setDecisionStale] = useState<Record<string, boolean>>({});
+  // Set by queue keyboard navigation so focus follows the newly selected button.
+  const pendingQueueFocusRef = useRef(false);
 
   const current = useMemo(
     () => SAMPLES.find((sample) => sample.sample_id === selectedId) ?? SAMPLES[0] ?? null,
@@ -85,30 +91,57 @@ export default function Page() {
       SAMPLES.map((sample) => {
         const sampleData = edits[sample.sample_id] ?? originalData(sample);
         const validation = validations[sample.sample_id];
+        const humanDecision = decisions[sample.sample_id] ?? null;
         return {
           sample_id: sample.sample_id,
           doc_type: sample.doc_type,
           tier: sample.tier,
           image: sample.image,
-          machine_verdict: validation.verdict,
-          human_decision: decisions[sample.sample_id] ?? null,
-          review_reasons: validation.review_reasons,
+          // Provenance: what the machine produced stays separate from what live
+          // validation says about the (possibly human-edited) exported values.
+          original_machine_verdict: sample.verdict,
+          current_validation_verdict: validation.verdict,
+          original_review_reasons: sample.review_reasons,
+          current_review_reasons: validation.review_reasons,
+          edited: !sameData(sampleData, originalData(sample)),
+          human_decision: humanDecision,
+          human_decision_stale:
+            humanDecision !== null && (decisionStale[sample.sample_id] ?? false),
           fields: sampleData.fields,
           line_items: sampleData.line_items,
         };
       }),
-    [edits, validations, decisions],
+    [edits, validations, decisions, decisionStale],
   );
 
   const autoCount = SAMPLES.filter(
     (sample) => validations[sample.sample_id]?.verdict === "auto_approved",
   ).length;
   const needsCount = SAMPLES.length - autoCount;
-  const humanDecided = SAMPLES.filter((sample) => (decisions[sample.sample_id] ?? null) !== null).length;
+  const humanDecided = SAMPLES.filter(
+    (sample) => (decisions[sample.sample_id] ?? null) !== null,
+  ).length;
+  const staleCount = SAMPLES.filter(
+    (sample) =>
+      (decisions[sample.sample_id] ?? null) !== null &&
+      (decisionStale[sample.sample_id] ?? false),
+  ).length;
 
   const selectSample = useCallback((sampleId: string) => {
     setSelectedId(sampleId);
   }, []);
+
+  const markDecisionStale = useCallback(
+    (sampleId: string) => {
+      // Only an existing decision can become stale; edits before any decision
+      // leave nothing to invalidate.
+      if ((decisions[sampleId] ?? null) === null) return;
+      setDecisionStale((previous) =>
+        previous[sampleId] ? previous : { ...previous, [sampleId]: true },
+      );
+    },
+    [decisions],
+  );
 
   const handleFieldChange = useCallback(
     (name: string, value: string) => {
@@ -121,8 +154,9 @@ export default function Page() {
           [sample.sample_id]: { ...base, fields: { ...base.fields, [name]: value } },
         };
       });
+      markDecisionStale(sample.sample_id);
     },
-    [currentId],
+    [currentId, markDecisionStale],
   );
 
   const handleLineItemChange = useCallback(
@@ -141,20 +175,32 @@ export default function Page() {
         items[index] = row;
         return { ...previous, [sample.sample_id]: { ...base, line_items: items } };
       });
+      markDecisionStale(sample.sample_id);
     },
-    [currentId],
+    [currentId, markDecisionStale],
   );
 
   const setDecision = useCallback(
     (decision: Exclude<HumanDecision, null>) => {
       if (!currentId) return;
       setDecisions((previous) => ({ ...previous, [currentId]: decision }));
+      // Recording a decision always covers the currently visible values.
+      setDecisionStale((previous) => ({ ...previous, [currentId]: false }));
     },
     [currentId],
   );
 
-  // Keyboard shortcuts: ↑/↓ navigate, A approve, E edit, Escape leaves a field.
-  // Ignored while focus is in an input/textarea/select (except Escape).
+  const clearDecision = useCallback(() => {
+    if (!currentId) return;
+    setDecisions((previous) => ({ ...previous, [currentId]: null }));
+    setDecisionStale((previous) => ({ ...previous, [currentId]: false }));
+  }, [currentId]);
+
+  // Keyboard behaviour:
+  //  - Escape blurs the focused editable field (only acts on editable targets).
+  //  - ↑/↓ change the selected sample ONLY while focus is inside the sample
+  //    queue navigation; elsewhere arrows keep their native scroll behaviour.
+  //  - No bare letter shortcuts (A/E removed): decisions require explicit buttons.
   useEffect(() => {
     function isEditableTarget(target: EventTarget | null): target is HTMLElement {
       if (!(target instanceof HTMLElement)) return false;
@@ -171,37 +217,57 @@ export default function Page() {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (SAMPLES.length === 0) return;
+      if (!(target instanceof Element)) return;
+      if (!target.closest(QUEUE_NAV_SELECTOR)) return;
 
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        if (SAMPLES.length === 0) return;
-        event.preventDefault();
-        const delta = event.key === "ArrowDown" ? 1 : -1;
-        setSelectedId((previousId) => {
-          const index = SAMPLES.findIndex((sample) => sample.sample_id === previousId);
-          const nextIndex =
-            index === -1 ? 0 : (index + delta + SAMPLES.length) % SAMPLES.length;
-          return SAMPLES[nextIndex].sample_id;
-        });
-      } else if (event.key === "a" || event.key === "A") {
-        if (!currentId) return;
-        event.preventDefault();
-        setDecisions((previous) => ({ ...previous, [currentId]: "approved" }));
-      } else if (event.key === "e" || event.key === "E") {
-        event.preventDefault();
-        setEditSignal((value) => value + 1);
-      }
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const index = SAMPLES.findIndex((sample) => sample.sample_id === selectedId);
+      const nextIndex = index === -1 ? 0 : (index + delta + SAMPLES.length) % SAMPLES.length;
+      const nextId = SAMPLES[nextIndex]?.sample_id;
+      if (!nextId || nextId === selectedId) return;
+      pendingQueueFocusRef.current = true;
+      setSelectedId(nextId);
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [currentId]);
+  }, [selectedId]);
+
+  // Move focus to the newly selected queue button after keyboard navigation.
+  useEffect(() => {
+    if (!pendingQueueFocusRef.current) return;
+    pendingQueueFocusRef.current = false;
+    const buttons = document.querySelectorAll<HTMLElement>(
+      `${QUEUE_NAV_SELECTOR} [data-sample-id]`,
+    );
+    for (const button of Array.from(buttons)) {
+      if (button.dataset.sampleId === selectedId) {
+        button.focus();
+        return;
+      }
+    }
+  }, [selectedId]);
 
   const demoApiUrl = getDemoApiUrl();
   const currentData = current ? (edits[current.sample_id] ?? originalData(current)) : null;
   const currentValidation = current ? validations[current.sample_id] : null;
+  const currentEdited =
+    current && currentData ? !sameData(currentData, originalData(current)) : false;
+  const currentHumanDecision = current ? (decisions[current.sample_id] ?? null) : null;
+  const currentDecisionStale =
+    currentHumanDecision !== null && current ? (decisionStale[current.sample_id] ?? false) : false;
+  // The "Try it" edit targets the gross amount, which only invoice/PO samples have.
+  const showTryIt =
+    current?.doc_type === "invoice" || current?.doc_type === "purchase_order";
 
   return (
     <div className="min-h-screen">
+      <a className="skip-link" href="#document-review">
+        Skip to document review
+      </a>
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-start justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="min-w-0">
@@ -227,32 +293,51 @@ export default function Page() {
 
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
         <div className="grid gap-6 lg:grid-cols-[19.5rem_minmax(0,1fr)]">
-          <aside className="min-w-0 space-y-5">
-            <section aria-label="Queue overview" className="card p-3.5">
-              <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">Review queue</h2>
-                <span className="text-xs text-slate-600">{SAMPLES.length} samples</span>
-              </div>
-              <p role="status" aria-live="polite" className="mb-2.5 text-xs text-slate-600">
-                {autoCount} auto-approved · {needsCount} need review · {humanDecided} of{" "}
-                {SAMPLES.length} reviewed by a human
-              </p>
-              <SampleQueue items={queueItems} selectedId={currentId} onSelect={selectSample} />
-              <p className="mt-3 border-t border-slate-200 pt-2.5 text-[11px] leading-5 text-slate-600">
-                Shortcuts: <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">↑</kbd>{" "}
-                <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">↓</kbd>{" "}
-                navigate · <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">A</kbd>{" "}
-                approve · <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">E</kbd>{" "}
-                edit · <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">Esc</kbd>{" "}
-                leave field
-              </p>
-            </section>
-            <section className="card p-3.5">
-              <ExportButtons rows={exportRows} />
-            </section>
-          </aside>
+          <section
+            aria-label="Queue overview"
+            className="card order-2 min-w-0 p-3.5 lg:order-none lg:col-start-1 lg:row-start-1"
+          >
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-900">Review queue</h2>
+              <span className="text-xs text-slate-600">{SAMPLES.length} samples</span>
+            </div>
+            <p role="status" aria-live="polite" className="mb-2.5 text-xs text-slate-600">
+              {autoCount} auto-approved · {needsCount} need review · {humanDecided} of{" "}
+              {SAMPLES.length} reviewed by a human
+              {staleCount > 0 ? ` (${staleCount} stale after edit)` : ""}
+            </p>
+            <SampleQueue items={queueItems} selectedId={currentId} onSelect={selectSample} />
+            <p className="mt-3 border-t border-slate-200 pt-2.5 text-[11px] leading-5 text-slate-600">
+              Keyboard: Tab to the queue,{" "}
+              <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">↑</kbd>{" "}
+              <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">↓</kbd>{" "}
+              to change sample ·{" "}
+              <kbd className="rounded border border-slate-300 bg-slate-50 px-1 font-mono">Esc</kbd>{" "}
+              leaves a field.
+            </p>
+          </section>
 
-          <section aria-label="Document review" className="card min-w-0 p-4 sm:p-5">
+          <section
+            aria-label="Export"
+            className="card order-3 min-w-0 p-3.5 lg:order-none lg:col-start-1 lg:row-start-2"
+          >
+            <ExportButtons rows={exportRows} />
+          </section>
+
+          <section
+            id="document-review"
+            aria-label="Document review"
+            tabIndex={-1}
+            className="card order-1 min-w-0 p-4 sm:p-5 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2"
+          >
+            {showTryIt && (
+              <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-slate-700">
+                <span className="font-semibold text-slate-900">Try it:</span> change the gross
+                amount (<span lang="de">Bruttobetrag</span>) to{" "}
+                <span className="font-mono">999.00</span> and watch the verdict flip to{" "}
+                <span className="font-semibold">Needs review</span>.
+              </p>
+            )}
             {current && currentData && currentValidation ? (
               <DocReview
                 sampleId={current.sample_id}
@@ -263,13 +348,14 @@ export default function Page() {
                 lineItems={currentData.line_items}
                 validation={currentValidation}
                 trace={current.trace}
-                humanDecision={decisions[current.sample_id] ?? null}
-                edited={!sameData(currentData, originalData(current))}
-                editSignal={editSignal}
+                humanDecision={currentHumanDecision}
+                decisionStale={currentDecisionStale}
+                edited={currentEdited}
                 onFieldChange={handleFieldChange}
                 onLineItemChange={handleLineItemChange}
                 onApprove={() => setDecision("approved")}
                 onNeedsReview={() => setDecision("needs_review")}
+                onClearDecision={clearDecision}
               />
             ) : (
               <p className="text-sm text-slate-600">No samples available.</p>

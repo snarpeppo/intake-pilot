@@ -24,6 +24,7 @@ TRACE_FIELDS: tuple[str, ...] = (
     "validation_errors_initial",
     "validation_errors_final",
     "verdict",
+    "locked_totals",
 )
 
 # Printable field order for contract outputs.

@@ -16,11 +16,14 @@ export interface Trace {
   repair_used: boolean;
   llm_calls: number;
   model: string;
+  /** Live responses only: authoritative totals restored after a repair attempt. */
+  locked_totals?: string[];
 }
 
 export interface PrecomputedSample {
   sample_id: string;
-  doc_type: string;
+  /** Extracted document type; `null` when the extraction was unparseable or unknown. */
+  doc_type: string | null;
   tier: string;
   image: string;
   fields: Record<string, unknown>;

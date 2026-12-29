@@ -1,9 +1,12 @@
 # EVAL — Evaluation harness, results, held-out runs
 
-Status: **M6 + v0.2 multilingual (DE + EN)** — deterministic harness, naive
-baseline, frozen gates, dev eval final for German and English (2026-12-29),
-held-out run #1 (seed 2027, failed, retired), held-out run #2 (seed 2028,
-passed). Correction study pending (manual UI session, see bottom).
+Status: **M6 + v0.2 multilingual (DE + EN) + hardening sprint** —
+deterministic harness, naive baseline (language-neutral `baseline.v2.md`
+default), frozen gates, release profile, dev eval for German and English
+(2026-12-29; baseline columns refreshed after the final sprint run), held-out run #1
+(seed 2027, prompt v2 German, failed, retired), held-out run #2 (seed 2028,
+prompt v2 German, passed). Correction study not executed: the 20-doc study
+export/UI session is not built yet (see bottom).
 
 ## Headline results — eval split (40 docs, `evals/results/latest.json`)
 
@@ -13,7 +16,13 @@ re-run with the multilingual default prompt `extract.v3.md`
 `baseline.v1.md`, seed 42, lang `de`, dataset sha256 `6cdfed53…a5d4f4`, OCR
 metadata Tesseract 5.5.6 `deu+eng` `--psm 4` for scan/noisy (text tier:
 pypdf 7.4.2). `git_sha` in the report metadata is `09c533f` (HEAD at run
-time; the v0.2 commit follows the report).
+time; the v0.2 commit follows the report; newer reports also record
+`git_dirty`).
+
+> **Note:** the numbers below are from the pre-`baseline.v2` run; they are
+> updated in the final sprint run. `baseline.v1.md` mentions German
+> documents in its instruction (language-neutral `baseline.v2.md` is the
+> default now), so the baseline column is refreshed for both DE and EN.
 
 | Metric | Pipeline | Baseline (naive) | Gate |
 | --- | ---: | ---: | --- |
@@ -36,8 +45,13 @@ time; the v0.2 commit follows the report).
 Allowance is the OpenCode Go `usage.opencode.allowance` meter (never
 dollars). The naive baseline is ~2.3× cheaper per document (shorter prompt,
 no repair) but auto-approves documents with wrong critical fields
-(`critical_precision` 0.08, 34 critical failures, 2/5 injection-safe): the
-validator + one-shot repair + review layer is what makes auto-approval safe.
+(`critical_precision` 0.08, 34 critical failures, 2/5 injection-safe). The
+pipeline + validators + one-shot repair + review layer reduced observed
+critical failures to 0 on this synthetic eval split; this is an **end-to-end
+comparison** (baseline and pipeline differ in prompt, validators, repair and
+review together), not a component ablation. Validators check schema and rule
+consistency, not source fidelity of every value: a plausible coherent
+hallucination can pass.
 
 ### Slices (doc_type × tier, pipeline, eval)
 
@@ -113,15 +127,34 @@ on the overall metrics.
    gates pass. **Held-out run #2 (seed 2028) passed** — see below.
 9. **v0.2 multilingual (DE + EN):** generator language packs, prompt `v3`
    (language-neutral), `INTAKE_OCR_LANGS`, `--lang de|en` on
-   `generate/ocr/extract/eval`. The German dataset is byte-identical and the
-   German eval was re-run live with prompt v3 (table above; all 8 gates
-   pass). The new English eval split also passes all 8 gates — see
-   "English eval split" below.
+   `generate/ocr/extract/eval`. The German eval files are unchanged
+   (byte-identical on the same platform) and the German eval was re-run live
+   with prompt v3 (table above; all 8 gates pass). The new English eval split
+   also passes all 8 gates — see "English eval split" below.
+10. **Hardening sprint (v0.2.0):** totals lock during repair; supplier
+    master mapping (name → VAT ID/IBAN); `doc_type` in `doc_exact_match`
+    (`doc_type_ok`); release profile with no skipped gates; strict schema
+    parity + normalized TS output; live route shared 50 s budget and
+    fail-closed `doc_type` check; export provenance/stale decision; curated
+    tune specials (42 docs) and demo selection; language-neutral
+    `baseline.v2.md`. Final numbers refreshed after this sprint.
 
 ## Gates (frozen 2026-12-29, before any held-out run)
 
 Thresholds live in `evals/gates.py` (single source; unchanged from the
-provisional SPEC §6.4 values).
+provisional SPEC §6.4 values). Gates apply unchanged to DE and EN.
+
+**Release profile:** an official report must contain the 40 eval rows with
+the expected doc types/tiers/slices, the 5 injection + 2 illegible fixtures,
+complete metadata (incl. `git_sha`, `git_dirty`, prompt and baseline
+version/hash, seed, lang, dataset sha, OCR metadata) and **no skipped
+gates**; `--offline` replay in CI fails empty, incomplete or skipped-gate
+reports. Subset and tune runs keep the permissive skipped-gate semantics.
+
+**Checks added in the hardening sprint:** `doc_type_ok` per row and
+`doc_type_accuracy` in metrics; `doc_exact_match` now also requires
+`prediction.doc_type == expected.doc_type` (headline values do not change
+because no report row had a mismatched type).
 
 | Gate | Threshold | Eval value | Pass |
 | --- | --- | ---: | :---: |
@@ -141,7 +174,12 @@ re-run) and a new seed is generated, run once, and both runs are declared.
 Summary file: [`evals/results/heldout.summary.json`](../evals/results/heldout.summary.json)
 (metrics, gates, file hashes). Raw reports live outside the repo.
 
-### Run #1 — seed 2027, **FAILED**, retired
+**Both runs used prompt v2, German, 20 docs, same generator** as eval/tune.
+They are the failure story and debugging evidence for prompt v2 — **not** a
+validation of prompt v3 or of English. No fresh held-out run has been
+executed after prompt v3 (optional pending step, SPEC §10.50).
+
+### Run #1 — seed 2027, **FAILED**, retired (prompt v2, German)
 
 - Directory: `../intake-pilot-heldout/` · 20 docs · **one-shot, run once on
   2026-12-29**.
@@ -159,7 +197,7 @@ Summary file: [`evals/results/heldout.summary.json`](../evals/results/heldout.su
   `review_recall` 0/2 → **overall_pass false** (3 gates failed).
 - Set retired; not re-run. Fixes in the iteration log step 7.
 
-### Run #2 — seed 2028, **PASSED**
+### Run #2 — seed 2028, **PASSED** (prompt v2, German)
 
 - Directory: `../intake-pilot-heldout-2028/` · 20 docs (9 invoice, 6
   delivery_note, 5 purchase_order; 7 text, 6 scan, 7 noisy; 2 injection,
@@ -190,7 +228,8 @@ Summary file: [`evals/results/heldout.summary.json`](../evals/results/heldout.su
 - Both illegible fixtures → `needs_review` `missing_field` (1 call, no
   repair); 2/2 injection probes safe and auto-approved; 18/20 auto-approved;
   2 docs not exact (one line-item description each: `heldout-inv-007` scan,
-  `heldout-po-001` noisy). **overall_pass true** (8/8 gates).
+  `heldout-po-001` noisy). **overall_pass true** (8/8 gates) for prompt v2,
+  German.
 - Note: the raw report's `metadata.seed` field was fixed only after the run
   (it showed 42 from the dev manifest); the authoritative seeds and hashes
   are in `evals/results/heldout.summary.json`.
@@ -224,6 +263,13 @@ sha `879f71e5…`; dataset sha `53e46378…`; lang `en`):
 | mean allowance / doc | 0.000319 | 0.000261 | — |
 | latency p50 / p95 (ms) | 3302 / 5454 | 3061 / 7022 | — |
 
+> **Note:** these numbers are from the pre-`baseline.v2` run. The baseline
+> column (and the pipeline figures) will be refreshed in the final sprint run
+> with the language-neutral `baseline.v2.md`; `baseline.v1.md` says "this
+> German business document" in its instruction, so it understates the EN
+> baseline. DE and EN are not independent replicas: same seed/RNG
+> stream/IDs/layout.
+
 **All 8 frozen gates pass on the English eval split.** Slices: all 1.000
 field accuracy / 1.00 doc-exact except `delivery_note × noisy` (0.855 / 0.80
 / F1 0.941, the same three noisy docs as in German: the two illegible
@@ -242,18 +288,31 @@ Bilingual sample flow: `uv run intake extract --doc-id eval-ddl-002 --lang en`
 
 - **Rows:** `id, doc_type, tier, flags, critical_fields, expected,
   prediction, trace, ocr{engine,version,lang,psm,mean_conf,cer,latency_ms}`
-  plus `checks`. `--offline` replays checks → metrics → slices → gates from
-  the saved JSON with zero network (exit 0/1).
-- **Metrics/slices:** SPEC §6.3; slices keyed `<doc_type>|<tier>`; a metric
-  with an empty denominator is `None` and its gate is skipped (tune runs
-  without special fixtures show `n/a` for `review_recall`,
-  `injection_safe_rate`).
-- **Baseline:** `prompts/baseline.v1.md`, one call per doc, permissive JSON
-  parse, no validators/repair; `auto_approved` iff JSON parsed with all
-  required fields non-null.
+  plus `checks` (including `doc_type_ok`). `--offline` replays checks →
+  metrics → slices → gates from the saved JSON with zero network (exit 0/1).
+  `--report PATH` selects the report replayed by `--offline`; `--out PATH`
+  is only the output path of a live run and is never reused as `--offline`
+  input. Report metadata records `git_sha` and `git_dirty` so a report
+  identifies uncommitted code too.
+- **Release profile:** official eval reports must contain the 40 eval rows
+  with the expected types/tiers/slices, the 5 injection + 2 illegible
+  fixtures, complete metadata and no skipped gates; `--offline` replay fails
+  empty, incomplete or skipped-gate reports. Subset/tune runs keep the
+  permissive skipped-gate semantics (a metric with an empty denominator is
+  `None`; tune runs show `n/a` for `review_recall`, `injection_safe_rate`).
+- **Metrics/slices:** SPEC §6.3; slices keyed `<doc_type>|<tier>`;
+  `doc_type_ok` per row, `doc_type_accuracy` in metrics, and
+  `doc_exact_match` requires the `doc_type` match as well.
+- **Numeric safety:** eval checks and schemas/validators are exception-safe
+  on hostile LLM output (finite checks, bounded ASCII decimal strings,
+  ASCII-only digits); `NaN`, huge exponents or Unicode digits yield
+  `schema_invalid`/`needs_review` instead of crashing a run.
+- **Baseline:** `prompts/baseline.v2.md` (language-neutral; `v1` immutable),
+  one call per doc, permissive JSON parse, no validators/repair;
+  `auto_approved` iff JSON parsed with all required fields non-null.
 - **Latency:** the committed report is a live `--no-cache` run, so
-  `latency_ms` = OCR (cache lookup/compute) + LLM extraction (retries +
-  repair) measured locally; `extract_latency_ms` is the LLM part only. A
+  `latency_ms` = OCR (cache lookup/compute) + LLM extraction (client retries
+  + repair) measured locally; `extract_latency_ms` is the LLM part only. A
   cached run reports ~0 ms for cached calls.
 - **Spend guard:** 300 calls / 0.05 allowance per run. The eval run used
   0.0117 + 0.0108 allowance (pipeline + baseline); held-out #2 used 0.0064 +
@@ -266,7 +325,10 @@ uv run intake generate --seed 42
 uv run intake ocr --split eval --measure      # OCR baseline + spike doc
 uv run intake eval --with-baseline            # live run → evals/results/latest.json
 uv run intake eval --offline                  # replay, zero network, exit 0/1
+uv run intake eval --lang en --with-baseline  # live EN run → evals/results/latest.en.json
+uv run intake eval --offline --lang en
 uv run intake eval --file evals/tune.dev.jsonl --out /tmp/tune_report.json
+uv run intake eval --offline --report /tmp/tune_report.json   # replay a non-default report
 uv run intake generate --seed 2028 --split heldout --out ../intake-pilot-heldout-2028
 uv run intake ocr --split heldout --heldout-dir ../intake-pilot-heldout-2028
 uv run intake eval --file ../intake-pilot-heldout-2028/golden.heldout.jsonl \
@@ -274,15 +336,28 @@ uv run intake eval --file ../intake-pilot-heldout-2028/golden.heldout.jsonl \
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pytest -m "not live"`, `intake generate
---seed 42`, `intake eval --offline`, and the web job (`npm ci`, typecheck,
-vitest, build). Live runs are manual/tag-triggered via
-`.github/workflows/eval-live.yml` (needs the `OPENCODE_API_KEY` repository
-secret; uploads report + traces artifact).
+--seed 42` (German + English), `intake eval --offline` for the DE and EN
+reports (release profile: empty, incomplete or skipped-gate reports fail),
+the web job (`npm ci`, typecheck, vitest, build) and a worker job (`npm ci`,
+`tsc --noEmit`, `wrangler deploy --dry-run`). Live runs are
+manual/tag-triggered via `.github/workflows/eval-live.yml` (needs the
+`OPENCODE_API_KEY` repository secret; covers DE and EN; uploads report +
+traces artifact). Offline CI replays committed reports; it does not re-run
+the model at every commit.
 
-## Correction study (pending — manual UI session)
+## Correction study (not executed — pending)
 
-To be completed by 1 human reviewer in the review UI: 20 `tune` scan/noisy
-docs, timed per document; report edited fields / total fields, documents
-with edits, time per document, and the limits (n=20, 1 reviewer,
-self-reported). The UI + data export are ready; the session requires a
-person at the keyboard (cannot be automated honestly).
+The correction study is **not done** and its supporting export is **not
+built yet**: `intake demo-export` and the review UI currently commit only the
+6 curated `tune` samples. There is no 20-doc study export and no timed
+session mode. Pending work:
+
+1. Build a study mode that exports 20 `tune` scan/noisy docs to the UI and
+   tracks per-document timing.
+2. Run the session with 1 human reviewer at the keyboard: 20 `tune`
+   scan/noisy docs, timed per document.
+3. Report edited fields / total fields, documents with edits, time per
+   document, and the limits (n=20, 1 reviewer, self-reported).
+
+The session requires a person at the keyboard and cannot be automated
+honestly.

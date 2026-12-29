@@ -172,6 +172,7 @@ def test_valid_first_call(dev_dataset: dict) -> None:
     assert trace["validation_errors_initial"] == []
     assert trace["validation_errors_final"] == []
     assert trace["verdict"] == "auto_approved"
+    assert trace["locked_totals"] == []
     assert uuid.UUID(trace["trace_id"])
     assert result.trace_id == trace["trace_id"]
 
@@ -214,6 +215,7 @@ def test_repair_success_on_json_invalid(dev_dataset: dict) -> None:
     assert trace["llm_calls"] == 2
     assert trace["validation_errors_initial"] == ["json_invalid"]
     assert trace["validation_errors_final"] == []
+    assert trace["locked_totals"] == []
     assert trace["total_tokens"] == 240
     assert trace["allowance"] == pytest.approx(0.002)
     assert guard.calls == 2
@@ -229,7 +231,7 @@ def test_repair_success_on_json_invalid(dev_dataset: dict) -> None:
 def test_repair_success_on_semantic_error(dev_dataset: dict) -> None:
     row = row_for(dev_dataset, "invoice")
     bad = payload_from_row(row)
-    bad["fields"]["gross_amount"] = "0.01"
+    bad["fields"]["invoice_no"] = "LS-2026-1001"  # non-total semantic error (doc_no)
     good = payload_from_row(row)
     fake = FakeClient(
         [
@@ -239,10 +241,172 @@ def test_repair_success_on_semantic_error(dev_dataset: dict) -> None:
     )
     result, _, _ = run_extract(fake)
     assert result.verdict == "auto_approved"
-    assert result.trace["validation_errors_initial"] == ["gross"]
+    assert result.trace["validation_errors_initial"] == ["doc_no"]
     assert result.trace["validation_errors_final"] == []
     assert result.trace["repair_used"] is True
-    assert result.fields["gross_amount"] == row["expected"]["gross_amount"]
+    assert result.trace["locked_totals"] == []
+    assert result.fields["invoice_no"] == row["expected"]["invoice_no"]
+
+
+def test_repair_cannot_rewrite_printed_total(dev_dataset: dict) -> None:
+    """Printed total 33 on the first answer cannot be repaired to 34."""
+    row = row_for(dev_dataset, "delivery_note")
+    base = payload_from_row(row)
+    item = base["line_items"][0]
+    initial = copy.deepcopy(base)
+    initial["fields"]["related_order_no"] = "RE-2026-1001"  # doc_no error triggers repair
+    initial["fields"]["total_quantity"] = "33"
+    initial["line_items"] = [
+        {"description": item["description"], "quantity": "33", "unit": item["unit"]}
+    ]
+
+    repaired = copy.deepcopy(base)
+    repaired["fields"]["total_quantity"] = "34"
+    repaired["line_items"] = [
+        {"description": item["description"], "quantity": "34", "unit": item["unit"]}
+    ]
+
+    fake = FakeClient(
+        [
+            chat_result(json.dumps(initial, ensure_ascii=False)),
+            chat_result(json.dumps(repaired, ensure_ascii=False)),
+        ]
+    )
+    result, _, _ = run_extract(fake, doc_id=row["id"])
+
+    assert result.verdict == "needs_review"
+    assert result.verdict != "auto_approved"
+    assert result.review_reasons == ["total_quantity"]
+    assert result.trace["repair_used"] is True
+    assert result.trace["validation_errors_initial"] == ["doc_no"]
+    assert result.trace["validation_errors_final"] == ["total_quantity"]
+    assert result.trace["locked_totals"] == ["total_quantity"]
+    assert result.fields["total_quantity"] == "33"
+    assert result.line_items[0]["quantity"] == "34"
+
+
+def test_repair_cannot_rewrite_invoice_totals(dev_dataset: dict) -> None:
+    row = row_for(dev_dataset, "invoice")
+    base = payload_from_row(row)
+    line = copy.deepcopy(base["line_items"][0])
+    initial = copy.deepcopy(base)
+    initial["fields"].update(
+        {
+            "invoice_no": "LS-2026-1001",  # doc_no error triggers repair
+            "net_amount": "33.00",
+            "vat_rate": "0.19",
+            "vat_amount": "6.27",
+            "gross_amount": "39.27",
+            "currency": "EUR",
+        }
+    )
+    line.update({"quantity": "3", "unit_price": "11.00", "line_total": "33.00"})
+    initial["line_items"] = [line]
+
+    repaired = copy.deepcopy(initial)
+    repaired["fields"].update(
+        {
+            "invoice_no": row["expected"]["invoice_no"],
+            "net_amount": "33.99",
+            "vat_rate": "0.19",
+            "vat_amount": "6.46",
+            "gross_amount": "40.45",
+            "currency": "EUR",
+        }
+    )
+    repaired["line_items"] = [
+        {**line, "unit_price": "11.33", "line_total": "33.99"}
+    ]
+
+    fake = FakeClient(
+        [
+            chat_result(json.dumps(initial, ensure_ascii=False)),
+            chat_result(json.dumps(repaired, ensure_ascii=False)),
+        ]
+    )
+    result, _, _ = run_extract(fake, doc_id=row["id"])
+
+    assert result.verdict == "needs_review"
+    assert result.review_reasons == ["lines_sum"]
+    assert result.trace["repair_used"] is True
+    assert result.trace["validation_errors_initial"] == ["doc_no"]
+    assert result.trace["validation_errors_final"] == ["lines_sum"]
+    assert result.trace["locked_totals"] == ["net_amount", "vat_amount", "gross_amount"]
+    assert result.fields["net_amount"] == "33.00"
+    assert result.fields["vat_amount"] == "6.27"
+    assert result.fields["gross_amount"] == "39.27"
+    assert result.line_items[0]["line_total"] == "33.99"
+
+
+def test_repair_line_items_keeping_printed_total_is_auto_approved(dev_dataset: dict) -> None:
+    row = row_for(dev_dataset, "invoice")
+    base = payload_from_row(row)
+    line = copy.deepcopy(base["line_items"][0])
+    line.update({"quantity": "3", "unit_price": "11.00", "line_total": "34.00"})
+    initial = copy.deepcopy(base)
+    initial["fields"].update(
+        {
+            "net_amount": "33.00",
+            "vat_rate": "0.19",
+            "vat_amount": "6.27",
+            "gross_amount": "39.27",
+            "currency": "EUR",
+        }
+    )
+    initial["line_items"] = [line]
+
+    repaired = copy.deepcopy(initial)
+    repaired["line_items"][0]["line_total"] = "33.00"
+
+    fake = FakeClient(
+        [
+            chat_result(json.dumps(initial, ensure_ascii=False)),
+            chat_result(json.dumps(repaired, ensure_ascii=False)),
+        ]
+    )
+    result, _, _ = run_extract(fake, doc_id=row["id"])
+
+    assert result.verdict == "auto_approved"
+    assert result.review_reasons == []
+    assert result.trace["repair_used"] is True
+    assert set(result.trace["validation_errors_initial"]) == {"line_total", "lines_sum"}
+    assert result.trace["validation_errors_final"] == []
+    assert result.trace["locked_totals"] == []
+    assert result.fields["net_amount"] == "33.00"
+    assert result.line_items[0]["line_total"] == "33.00"
+
+
+def test_repair_with_schema_invalid_initial_has_no_lock(dev_dataset: dict) -> None:
+    row = row_for(dev_dataset, "delivery_note")
+    base = payload_from_row(row)
+    item = base["line_items"][0]
+    initial = copy.deepcopy(base)
+    initial["fields"]["total_quantity"] = "33"
+    initial["line_items"] = [
+        {"description": item["description"], "quantity": "0", "unit": item["unit"]}
+    ]
+
+    repaired = copy.deepcopy(base)
+    repaired["fields"]["total_quantity"] = "34"
+    repaired["line_items"] = [
+        {"description": item["description"], "quantity": "34", "unit": item["unit"]}
+    ]
+
+    fake = FakeClient(
+        [
+            chat_result(json.dumps(initial, ensure_ascii=False)),
+            chat_result(json.dumps(repaired, ensure_ascii=False)),
+        ]
+    )
+    result, _, _ = run_extract(fake, doc_id=row["id"])
+
+    assert result.verdict == "auto_approved"
+    assert result.review_reasons == []
+    assert result.trace["repair_used"] is True
+    assert result.trace["validation_errors_initial"] == ["schema_invalid"]
+    assert result.trace["validation_errors_final"] == []
+    assert result.trace["locked_totals"] == []
+    assert result.fields["total_quantity"] == "34"
 
 
 def test_repair_failed_still_needs_review(dev_dataset: dict) -> None:

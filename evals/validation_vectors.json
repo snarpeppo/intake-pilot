@@ -1567,6 +1567,1171 @@
    "reasons": [
     "missing_field"
    ]
+  },
+  {
+   "name": "supplier_ids_do_not_match_master",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Alpha Rohrtechnik GmbH",
+     "supplier_vat_id": "DE274913653",
+     "supplier_iban": "DE30999999992003456789",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "iban",
+    "vat_id"
+   ]
+  },
+  {
+   "name": "date_datetime_string",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14T00:00:00",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "date_numeric_timestamp",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": 1771027200,
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "decimal_json_number",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": 6356.09,
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "decimal_exponent_string",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6.35609E3",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "decimal_huge_string",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "999999999999999999999999999999",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "decimal_negative",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "-6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "decimal_leading_zero",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "06356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "unicode_digits_doc_no",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-١٥١٢",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "doc_no"
+   ]
+  },
+  {
+   "name": "unicode_digits_iban",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE٣٥٩٩٩٩٩٩٩٩٤٠٠٥٦٧٨٩٠١",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "iban"
+   ]
+  },
+  {
+   "name": "line_item_not_object",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     "not an object"
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "description_whitespace_only",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR"
+    },
+    "line_items": [
+     {
+      "description": "   \t ",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "reasons": [
+    "schema_invalid"
+   ]
+  },
+  {
+   "name": "extra_keys_ignored_clean",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR",
+     "unexpected": "drop me"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68",
+      "unexpected_item": [
+       1,
+       2,
+       3
+      ]
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ],
+    "extra_top_level": {
+     "ignored": true
+    }
+   },
+   "reasons": []
+  }
+ ],
+ "output_cases": [
+  {
+   "name": "invoice_normalized_extra_and_trailing_zeros",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.090",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR",
+     "unexpected": "drop me"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7.00",
+      "unit_price": "464.24",
+      "line_total": "3249.68",
+      "unexpected_item": {
+       "nested": true
+      }
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ],
+    "extra_top_level": "ignored"
+   },
+   "fields": {
+    "invoice_no": "RE-2026-1512",
+    "invoice_date": "2026-02-14",
+    "supplier_name": "Delta Dichtungen GmbH",
+    "supplier_vat_id": "DE390184624",
+    "supplier_iban": "DE35999999994005678901",
+    "buyer_name": "Muster Sanitärtechnik GmbH",
+    "net_amount": "6356.090",
+    "vat_rate": "0.19",
+    "vat_amount": "1207.66",
+    "gross_amount": "7563.75",
+    "currency": "EUR"
+   },
+   "line_items": [
+    {
+     "description": "Schneidringverschraubung Ø 18",
+     "quantity": "7.00",
+     "unit_price": "464.24",
+     "line_total": "3249.68"
+    },
+    {
+     "description": "Rohrbieger Ø 15 mm",
+     "quantity": "3",
+     "unit_price": "32.53",
+     "line_total": "97.59"
+    },
+    {
+     "description": "Reduzierung 3/4\" auf 1/2\"",
+     "quantity": "8",
+     "unit_price": "192.15",
+     "line_total": "1537.20"
+    },
+    {
+     "description": "Messingabzweig 1/2\"",
+     "quantity": "3",
+     "unit_price": "155.06",
+     "line_total": "465.18"
+    },
+    {
+     "description": "Verlängerung 40 mm",
+     "quantity": "4",
+     "unit_price": "251.61",
+     "line_total": "1006.44"
+    }
+   ]
+  },
+  {
+   "name": "delivery_note_normalized",
+   "raw": {
+    "doc_type": "delivery_note",
+    "fields": {
+     "delivery_note_no": "LS-2026-4987",
+     "delivery_date": "2026-03-05",
+     "supplier_name": "Gamma Werkzeuge GmbH",
+     "related_order_no": "PO-2026-2753",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "total_quantity": "16"
+    },
+    "line_items": [
+     {
+      "description": "Siphon 1 1/4\" grau",
+      "quantity": "2",
+      "unit": "Paar"
+     },
+     {
+      "description": "Rohrschelle Ø 22 mm",
+      "quantity": "5",
+      "unit": "Paar"
+     },
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "3",
+      "unit": "Set"
+     },
+     {
+      "description": "Kreuzstück 1/2\"",
+      "quantity": "3",
+      "unit": "Stück"
+     },
+     {
+      "description": "Heizkörperventil 3/8\"",
+      "quantity": "3",
+      "unit": "Set"
+     }
+    ]
+   },
+   "fields": {
+    "delivery_note_no": "LS-2026-4987",
+    "delivery_date": "2026-03-05",
+    "supplier_name": "Gamma Werkzeuge GmbH",
+    "related_order_no": "PO-2026-2753",
+    "buyer_name": "Muster Sanitärtechnik GmbH",
+    "total_quantity": "16"
+   },
+   "line_items": [
+    {
+     "description": "Siphon 1 1/4\" grau",
+     "quantity": "2",
+     "unit": "Paar"
+    },
+    {
+     "description": "Rohrschelle Ø 22 mm",
+     "quantity": "5",
+     "unit": "Paar"
+    },
+    {
+     "description": "Schneidringverschraubung Ø 18",
+     "quantity": "3",
+     "unit": "Set"
+    },
+    {
+     "description": "Kreuzstück 1/2\"",
+     "quantity": "3",
+     "unit": "Stück"
+    },
+    {
+     "description": "Heizkörperventil 3/8\"",
+     "quantity": "3",
+     "unit": "Set"
+    }
+   ]
+  },
+  {
+   "name": "semantic_failure_normalized",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "0.01",
+     "currency": "EUR",
+     "unexpected": "drop me"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "fields": {
+    "invoice_no": "RE-2026-1512",
+    "invoice_date": "2026-02-14",
+    "supplier_name": "Delta Dichtungen GmbH",
+    "supplier_vat_id": "DE390184624",
+    "supplier_iban": "DE35999999994005678901",
+    "buyer_name": "Muster Sanitärtechnik GmbH",
+    "net_amount": "6356.09",
+    "vat_rate": "0.19",
+    "vat_amount": "1207.66",
+    "gross_amount": "0.01",
+    "currency": "EUR"
+   },
+   "line_items": [
+    {
+     "description": "Schneidringverschraubung Ø 18",
+     "quantity": "7",
+     "unit_price": "464.24",
+     "line_total": "3249.68"
+    },
+    {
+     "description": "Rohrbieger Ø 15 mm",
+     "quantity": "3",
+     "unit_price": "32.53",
+     "line_total": "97.59"
+    },
+    {
+     "description": "Reduzierung 3/4\" auf 1/2\"",
+     "quantity": "8",
+     "unit_price": "192.15",
+     "line_total": "1537.20"
+    },
+    {
+     "description": "Messingabzweig 1/2\"",
+     "quantity": "3",
+     "unit_price": "155.06",
+     "line_total": "465.18"
+    },
+    {
+     "description": "Verlängerung 40 mm",
+     "quantity": "4",
+     "unit_price": "251.61",
+     "line_total": "1006.44"
+    }
+   ]
+  },
+  {
+   "name": "missing_field_passthrough",
+   "raw": {
+    "doc_type": "invoice",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": null,
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR",
+     "kept_extra": {
+      "a": [
+       1,
+       2
+      ]
+     }
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68",
+      "kept_item_extra": "kept"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "fields": {
+    "invoice_no": "RE-2026-1512",
+    "invoice_date": "2026-02-14",
+    "supplier_name": "Delta Dichtungen GmbH",
+    "supplier_vat_id": "DE390184624",
+    "supplier_iban": null,
+    "buyer_name": "Muster Sanitärtechnik GmbH",
+    "net_amount": "6356.09",
+    "vat_rate": "0.19",
+    "vat_amount": "1207.66",
+    "gross_amount": "7563.75",
+    "currency": "EUR",
+    "kept_extra": {
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "line_items": [
+    {
+     "description": "Schneidringverschraubung Ø 18",
+     "quantity": "7",
+     "unit_price": "464.24",
+     "line_total": "3249.68",
+     "kept_item_extra": "kept"
+    },
+    {
+     "description": "Rohrbieger Ø 15 mm",
+     "quantity": "3",
+     "unit_price": "32.53",
+     "line_total": "97.59"
+    },
+    {
+     "description": "Reduzierung 3/4\" auf 1/2\"",
+     "quantity": "8",
+     "unit_price": "192.15",
+     "line_total": "1537.20"
+    },
+    {
+     "description": "Messingabzweig 1/2\"",
+     "quantity": "3",
+     "unit_price": "155.06",
+     "line_total": "465.18"
+    },
+    {
+     "description": "Verlängerung 40 mm",
+     "quantity": "4",
+     "unit_price": "251.61",
+     "line_total": "1006.44"
+    }
+   ]
+  },
+  {
+   "name": "unknown_doc_type_passthrough",
+   "raw": {
+    "doc_type": "receipt",
+    "fields": {
+     "invoice_no": "RE-2026-1512",
+     "invoice_date": "2026-02-14",
+     "supplier_name": "Delta Dichtungen GmbH",
+     "supplier_vat_id": "DE390184624",
+     "supplier_iban": "DE35999999994005678901",
+     "buyer_name": "Muster Sanitärtechnik GmbH",
+     "net_amount": "6356.09",
+     "vat_rate": "0.19",
+     "vat_amount": "1207.66",
+     "gross_amount": "7563.75",
+     "currency": "EUR",
+     "kept_extra": "yes"
+    },
+    "line_items": [
+     {
+      "description": "Schneidringverschraubung Ø 18",
+      "quantity": "7",
+      "unit_price": "464.24",
+      "line_total": "3249.68"
+     },
+     {
+      "description": "Rohrbieger Ø 15 mm",
+      "quantity": "3",
+      "unit_price": "32.53",
+      "line_total": "97.59"
+     },
+     {
+      "description": "Reduzierung 3/4\" auf 1/2\"",
+      "quantity": "8",
+      "unit_price": "192.15",
+      "line_total": "1537.20"
+     },
+     {
+      "description": "Messingabzweig 1/2\"",
+      "quantity": "3",
+      "unit_price": "155.06",
+      "line_total": "465.18"
+     },
+     {
+      "description": "Verlängerung 40 mm",
+      "quantity": "4",
+      "unit_price": "251.61",
+      "line_total": "1006.44"
+     }
+    ]
+   },
+   "fields": {
+    "invoice_no": "RE-2026-1512",
+    "invoice_date": "2026-02-14",
+    "supplier_name": "Delta Dichtungen GmbH",
+    "supplier_vat_id": "DE390184624",
+    "supplier_iban": "DE35999999994005678901",
+    "buyer_name": "Muster Sanitärtechnik GmbH",
+    "net_amount": "6356.09",
+    "vat_rate": "0.19",
+    "vat_amount": "1207.66",
+    "gross_amount": "7563.75",
+    "currency": "EUR",
+    "kept_extra": "yes"
+   },
+   "line_items": [
+    {
+     "description": "Schneidringverschraubung Ø 18",
+     "quantity": "7",
+     "unit_price": "464.24",
+     "line_total": "3249.68"
+    },
+    {
+     "description": "Rohrbieger Ø 15 mm",
+     "quantity": "3",
+     "unit_price": "32.53",
+     "line_total": "97.59"
+    },
+    {
+     "description": "Reduzierung 3/4\" auf 1/2\"",
+     "quantity": "8",
+     "unit_price": "192.15",
+     "line_total": "1537.20"
+    },
+    {
+     "description": "Messingabzweig 1/2\"",
+     "quantity": "3",
+     "unit_price": "155.06",
+     "line_total": "465.18"
+    },
+    {
+     "description": "Verlängerung 40 mm",
+     "quantity": "4",
+     "unit_price": "251.61",
+     "line_total": "1006.44"
+    }
+   ]
   }
  ]
 }
