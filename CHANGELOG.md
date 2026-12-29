@@ -10,6 +10,10 @@ after an independent technical review.
   `ocr`, `extract`, `eval`): English labels/articles/notes/injection
   templates, `DD MMM YYYY` dates, `1,234.56` money, `pcs`/`pair`/`set`/`m`
   display units mapped to the canonical contract tokens.
+- Held-out run #3 (fresh seed 2029, prompt v3 + hardening, one shot): passed
+  8/8 gates (field accuracy 99.8%, doc-exact 95.0%, 0 critical failures,
+  2/2 injection-safe, 2/2 illegible flagged); disclosed with runs #1/#2 in
+  `evals/results/heldout.summary.json` and `docs/EVAL.md`.
 - Prompt `extract.v3.md` (current default; v1/v2 remain immutable): language
   neutral conversion rules for dates, money, quantities and units.
 - `INTAKE_OCR_LANGS` (default `deu+eng`) with language-aware OCR cache

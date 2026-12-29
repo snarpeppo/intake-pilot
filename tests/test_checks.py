@@ -745,6 +745,43 @@ def test_release_profile_rejects_bad_metadata_and_missing_row_objects() -> None:
         assert fragment in failures, fragment
 
 
+def test_release_profile_requires_clean_git_and_baseline_prompt_metadata() -> None:
+    valid = make_release_report()
+    assert valid["metadata"]["git_dirty"] is False
+    assert valid["metadata"]["baseline_prompt_version"] == "v2"
+    assert len(valid["metadata"]["baseline_prompt_sha256"]) == 64
+
+    for git_dirty_value in [True, "false", 0, 1]:
+        report = make_release_report()
+        report["metadata"]["git_dirty"] = git_dirty_value
+        recomputed = recompute_report(report)
+        assert recomputed["overall_pass"] is False
+        assert any(
+            "metadata.git_dirty" in failure for failure in recomputed["release"]["failures"]
+        )
+    report = make_release_report()
+    del report["metadata"]["git_dirty"]
+    recomputed = recompute_report(report)
+    assert recomputed["overall_pass"] is False
+    assert any("metadata.git_dirty" in failure for failure in recomputed["release"]["failures"])
+
+    for key in ("baseline_prompt_version", "baseline_prompt_sha256"):
+        report = make_release_report()
+        del report["metadata"][key]
+        recomputed = recompute_report(report)
+        assert recomputed["overall_pass"] is False
+        assert any(key in failure for failure in recomputed["release"]["failures"])
+
+    report = make_release_report()
+    report["metadata"]["baseline_prompt_version"] = ""
+    report["metadata"]["baseline_prompt_sha256"] = "not-a-sha"
+    recomputed = recompute_report(report)
+    assert recomputed["overall_pass"] is False
+    failures = " | ".join(recomputed["release"]["failures"])
+    assert "baseline_prompt_version" in failures
+    assert "baseline_prompt_sha256" in failures
+
+
 def test_profile_defaults_to_release_when_missing_or_unknown() -> None:
     report = make_release_report()
     del report["metadata"]["profile"]

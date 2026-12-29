@@ -5,8 +5,7 @@ validated by schema and accounting rules → human review → export**, with
 accuracy measured per field against synthetic ground truth and a naive
 baseline.
 
-> **Status: v0.2.0 on `main` (German + English; tag `v0.2` to be created
-> after final CI). Implemented:** dataset, OCR (with deskew), schema- and
+> **Status: v0.2.0 on `main` (German + English; tag `v0.2`). Implemented:** dataset, OCR (with deskew), schema- and
 > rule-validated LLM extraction (Pydantic + deterministic validators +
 > one-shot repair + code-computed verdict), eval harness (naive baseline,
 > slices, gates, release profile, offline replay), review UI (Next.js,
@@ -224,20 +223,25 @@ catches it). The live demo uses canned OCR text for 3 fixed samples, not
 arbitrary uploads. Both baseline columns use the same language-neutral
 `baseline.v2.md`.
 
-**Held-out (sealed outside the repo, one-shot per set):** both runs used
-**prompt v2, German, 20 docs, same generator** — this is the failure story
-and debugging evidence for v2, not a validation of prompt v3 or English.
-Run #1 (seed 2027, 2026-12-29) **failed** — repair after `missing_field` let
-the model fill two masked illegible fields with plausible values (critical
-failures 2, review recall 0/2). The set was retired and the repair logic
-fixed (never repair missing fields; printed totals are authoritative); a
-fresh set (seed 2028) was generated and run once on 2026-12-29: **passed 8/8
-gates for prompt v2** — field accuracy 99.6%, doc-exact 90.0%, scan+noisy
-84.6%, 0 critical failures, 2/2 injection-safe, 2/2 illegible flagged,
-baseline 17 critical failures. No new held-out run has been executed after
-prompt v3. Both runs are declared in
+**Held-out (sealed outside the repo, one-shot per set, same synthetic
+generator):** three declared runs in
 [`evals/results/heldout.summary.json`](evals/results/heldout.summary.json)
 and [`docs/EVAL.md`](docs/EVAL.md).
+- Run #1 (seed 2027, prompt v2 German) **failed** — repair after
+  `missing_field` let the model fill two masked illegible fields with
+  plausible values (critical failures 2, review recall 0/2). The set was
+  retired, the repair logic fixed (never repair missing fields; printed
+  totals authoritative, later enforced by the totals lock).
+- Run #2 (seed 2028, prompt v2 German) **passed 8/8** (field accuracy
+  99.6%, doc-exact 90.0%, 0 critical failures).
+- Run #3 (seed 2029, **prompt v3 + hardening sprint**: totals lock,
+  supplier master, strict parity, `max_tokens=3000`, clean tree) **passed
+  8/8** — field accuracy **99.8%**, doc-exact **95.0%**, scan+noisy **92.3%**,
+  line-item F1 0.985, 0 critical failures, 2/2 injection-safe, 2/2
+  illegible flagged (`missing_field`), repair rate 0.0, 18/20 auto-approved,
+  1 auto-approved not exact (one line-item field on a scan); baseline 18
+  critical failures. Still a fresh seed from the same synthetic generator,
+  not external validation.
 
 ### Multilingual (German + English)
 
@@ -303,8 +307,10 @@ failures. Details in [`docs/EVAL.md`](docs/EVAL.md) § "English eval split".
   currently commits 6 curated samples): 1 human reviewer, timed per document;
   record edited fields / total fields, documents with edits and time per
   document (`n=20`, 1 reviewer, self-reported).
-- **Optional fresh held-out with prompt v3:** no held-out has been run after
-  v3; the declared held-out runs are prompt v2, German.
+- **Held-out status:** run #3 (seed 2029, prompt v3 + hardening, 2026-12-29)
+  passed 8/8 and is declared with runs #1/#2 in
+  `evals/results/heldout.summary.json`; a future change to the pipeline
+  should use a fresh unused seed, one shot, and declare the result.
 
 ## License
 

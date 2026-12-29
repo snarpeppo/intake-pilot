@@ -107,7 +107,7 @@ currently sees:
 | `human_decision_stale` | `true` when a decision exists but was recorded before the last edit |
 
 - **CSV** header:
-  `sample_id,doc_type,tier,original_machine_verdict,original_review_reasons,current_validation_verdict,current_review_reasons,edited,human_decision,human_decision_stale,fields_json,line_items_json`
+  `sample_id,doc_type,tier,original_machine_verdict,current_validation_verdict,original_review_reasons,current_review_reasons,edited,human_decision,human_decision_stale,fields_json,line_items_json`
   — reasons joined with `|`, `fields_json`/`line_items_json` JSON-encoded,
   RFC 4180 escaping, CRLF line endings.
 - **JSON**: `{"exported_at": "<ISO-8601>", "samples": [ {...} ]}` with the
@@ -163,7 +163,7 @@ Success (`200`):
   "trace": {
     "prompt_tokens": 1800, "completion_tokens": 700, "total_tokens": 2500,
     "allowance": 0.00035, "latency_ms": 4200, "repair_used": false,
-    "llm_calls": 1, "model": "deepseek-v4.1-flash"
+    "llm_calls": 1, "model": "deepseek-v4.1-flash", "locked_totals": []
   }
 }
 ```
@@ -172,7 +172,7 @@ Success (`200`):
   the live sample's `ocr_text`; system prompt `samples.json.system_prompt`;
   model `deepseek-v4.1-flash` (env `INTAKE_MODEL` overrides), temperature 0,
   `max_tokens 3000`, `x-opencode-session` UUID shared by the first call and
-  the single repair call, `User-Agent: gb-intake-pilot/0.1`.
+  the single repair call, `User-Agent: intake-pilot-web/0.2`.
 - Parse ladder (direct → strip fences → first outermost object), validators
   from `lib/validators.ts`, at most one repair call with the issue list —
   the verdict is computed by code, never by the model.

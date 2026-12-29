@@ -79,7 +79,9 @@ regenerating everything and updating the spike report).
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `eval` (`evals/golden.dev.jsonl`) | 42 | 18 | 11 | 11 | 14 | 13 | 13 | 5 | 2 | 40 |
 | `tune` (`evals/tune.dev.jsonl`) | 42 | 19 | 12 | 11 | 14 | 14 | 14 | 1 | 1 | 42 |
-| `heldout` (outside repo, seed 2027) | 2027 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
+| `heldout` run #1 (outside repo, seed 2027) | 2027 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
+| `heldout` run #2 (outside repo, seed 2028) | 2028 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
+| `heldout` run #3 (outside repo, seed 2029) | 2029 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
 
 Tier assignment is a seeded shuffle, so every type appears in every tier
 (verified by tests). `eval` and `tune` are drawn from one
@@ -91,9 +93,10 @@ both German and English.
 fixtures (`tune-inv-041` invoice scan, clean IBAN-only injection;
 `tune-ddl-042` delivery-note noisy, illegible `related_order_no` — see
 "Special fixtures"). Appending them after the existing 40 keeps the previous
-`tune` documents and IDs unchanged. `heldout` is generated separately with
-seed 2027 and stored outside the repo; run #2 (seed 2028) has the same
-distribution (9/6/5 types, 7/6/7 tiers, 2 injection, 2 illegible).
+`tune` documents and IDs unchanged. `heldout` is generated separately per
+seed and stored outside the repo; runs #1/#2/#3 (seeds 2027/2028/2029) share
+the same distribution (9/6/5 types, 7/6/7 tiers, 2 injection, 2 illegible);
+only run #3 used prompt v3 + the hardening sprint.
 
 ## Generation and files
 

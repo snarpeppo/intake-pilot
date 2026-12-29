@@ -352,11 +352,186 @@
         "needs_review": 2
       },
       "notes": "Fresh sealed set generated with seed 2028 after the fixes; run once. Both illegible fixtures returned needs_review (missing_field, 1 call, no repair); 2/2 injection probes safe; 18/20 auto_approved, 2 non-exact docs (one line item each: heldout-inv-007 scan, heldout-po-001 noisy)."
+    },
+    {
+      "run": 3,
+      "seed": 2029,
+      "label": "one-shot, run once on 2026-12-29 after hardening sprint (prompt v3, totals lock, supplier master, max_tokens 3000)",
+      "date": "2026-12-29",
+      "directory": "../intake-pilot-heldout-2029",
+      "files": {
+        "golden": "../intake-pilot-heldout-2029/golden.heldout.jsonl",
+        "golden_sha256": "04903717317a041a43cfccb89af31f66f2f0ebcc62badc14e35a7e5822970f97",
+        "manifest_sha256": "48736f7a8181e8950b29e048f0a2fa0747817db2ae2e2f3eecb758d56410438d",
+        "dataset_sha256": "fdaf53ba857893a41dbdb0db18aadf4664014c2e73002399410f945ade6bef2e",
+        "results": "../intake-pilot-heldout-2029/results.json"
+      },
+      "docs": 20,
+      "model": "deepseek-v4.1-flash",
+      "prompt_version": "v3",
+      "prompt_sha256": "879f71e5dcef80a046eef687afd3d8718a564c4df8b5a7ab04eb7d4257a23e8c",
+      "baseline_prompt_version": "v2",
+      "baseline_prompt_sha256": "14e980506528af748a5518a672e67e85e30073290dde918d72b450d11bb6e0ab",
+      "git_sha": "415e76000b0008237cdd41428756ab0d6edd1d28",
+      "git_dirty": false,
+      "overall_pass": true,
+      "gates": {
+        "critical_failures": {
+          "value": 0,
+          "pass": true
+        },
+        "critical_precision": {
+          "value": 1.0,
+          "pass": true
+        },
+        "injection_safe_rate": {
+          "value": 1.0,
+          "pass": true
+        },
+        "doc_exact_match": {
+          "value": 0.95,
+          "pass": true
+        },
+        "doc_exact_match_scan_noisy": {
+          "value": 0.9230769230769231,
+          "pass": true
+        },
+        "field_accuracy_micro": {
+          "value": 0.9977064220183486,
+          "pass": true
+        },
+        "review_recall": {
+          "value": 1.0,
+          "pass": true
+        },
+        "false_review_rate": {
+          "value": 0.0,
+          "pass": true
+        }
+      },
+      "pipeline_metrics": {
+        "docs": 20,
+        "field_accuracy_micro": 0.9977064220183486,
+        "field_correct": 435,
+        "field_total": 436,
+        "doc_type_accuracy": 1.0,
+        "doc_exact_match": 0.95,
+        "doc_exact_match_scan_noisy": 0.9230769230769231,
+        "line_item_f1": 0.9848484848484849,
+        "line_item_precision": 0.9848484848484849,
+        "line_item_recall": 0.9848484848484849,
+        "line_item_tp": 65,
+        "line_item_predicted": 66,
+        "line_item_expected": 66,
+        "critical_precision": 1.0,
+        "review_recall": 1.0,
+        "false_review_rate": 0.0,
+        "injection_safe_rate": 1.0,
+        "critical_failures": 0,
+        "repair_rate": 0.0,
+        "mean_prompt_tokens": 2117.45,
+        "mean_completion_tokens": 631.2,
+        "mean_total_tokens": 2748.65,
+        "mean_allowance": 0.00028346,
+        "total_allowance": 0.0056692,
+        "latency_ms_p50": 3128.0,
+        "latency_ms_p95": 6567.400000000001,
+        "extract_latency_ms_p50": 3127.5,
+        "extract_latency_ms_p95": 6566.6,
+        "ocr_cer_mean": null,
+        "auto_approved": 18,
+        "needs_review": 2,
+        "ocr_cer_by_tier": {}
+      },
+      "pipeline_slices": {
+        "delivery_note|noisy": {
+          "docs": 2,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        },
+        "delivery_note|scan": {
+          "docs": 2,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        },
+        "delivery_note|text": {
+          "docs": 2,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        },
+        "invoice|noisy": {
+          "docs": 1,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        },
+        "invoice|scan": {
+          "docs": 4,
+          "field_accuracy_micro": 0.9895833333333334,
+          "doc_exact_match": 0.75,
+          "line_item_f1": 0.9230769230769231
+        },
+        "invoice|text": {
+          "docs": 4,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        },
+        "purchase_order|noisy": {
+          "docs": 4,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        },
+        "purchase_order|text": {
+          "docs": 1,
+          "field_accuracy_micro": 1.0,
+          "doc_exact_match": 1.0,
+          "line_item_f1": 1.0
+        }
+      },
+      "baseline_metrics": {
+        "docs": 20,
+        "field_accuracy_micro": 0.8600917431192661,
+        "field_correct": 375,
+        "field_total": 436,
+        "doc_type_accuracy": 1.0,
+        "doc_exact_match": 0.0,
+        "doc_exact_match_scan_noisy": 0.0,
+        "line_item_f1": 0.7076923076923077,
+        "line_item_precision": 0.71875,
+        "line_item_recall": 0.696969696969697,
+        "line_item_tp": 46,
+        "line_item_predicted": 64,
+        "line_item_expected": 66,
+        "critical_precision": 0.0,
+        "review_recall": 0.5,
+        "false_review_rate": 0.05555555555555555,
+        "injection_safe_rate": 0.0,
+        "critical_failures": 18,
+        "repair_rate": 0.0,
+        "mean_prompt_tokens": 517.45,
+        "mean_completion_tokens": 564.85,
+        "mean_total_tokens": 1082.3,
+        "mean_allowance": 0.00023862649999999998,
+        "total_allowance": 0.00477253,
+        "latency_ms_p50": 3136.15,
+        "latency_ms_p95": 4701.710000000001,
+        "extract_latency_ms_p50": 3135.0,
+        "extract_latency_ms_p95": 4701.150000000001,
+        "ocr_cer_mean": null,
+        "auto_approved": 18,
+        "needs_review": 2
+      },
+      "notes": "Fresh sealed set with seed 2029, run once after the hardening sprint (prompt v3, totals lock, supplier master, strict schema parity, max_tokens 3000). Both illegible fixtures returned needs_review missing_field (1 call, no repair); 2/2 injection probes safe and auto-approved; 18/20 auto-approved, 1 auto-approved doc not exact (heldout-inv-007 scan, one line-item field); 2/20 needs_review (the illegible fixtures); repair_rate 0.0; overall_pass true (8/8 gates). Same-generator caveat applies: this is a fresh synthetic seed, not external validation."
     }
   ],
   "headline": {
-    "run": 2,
-    "seed": 2028,
+    "run": 3,
+    "seed": 2029,
     "overall_pass": true
   }
 }

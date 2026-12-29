@@ -51,8 +51,20 @@ if not isinstance(body.get("fields"), dict):
     problems.append(f"fields must be an object, got {type(body.get('fields')).__name__}")
 if not isinstance(body.get("line_items"), list):
     problems.append(f"line_items must be an array, got {type(body.get('line_items')).__name__}")
-if body.get("verdict") not in ("auto_approved", "needs_review"):
-    problems.append(f"verdict={body.get('verdict')!r} not in auto_approved|needs_review")
+verdict = body.get("verdict")
+if verdict not in ("auto_approved", "needs_review"):
+    problems.append(f"verdict={verdict!r} not in auto_approved|needs_review")
+if "doc_type" not in body:
+    problems.append("doc_type is missing")
+else:
+    doc_type = body.get("doc_type")
+    if doc_type is None:
+        if verdict != "needs_review":
+            problems.append(
+                f"doc_type=null is only allowed when verdict is needs_review (verdict={verdict!r})"
+            )
+    elif not isinstance(doc_type, str) or not doc_type.strip():
+        problems.append(f"doc_type must be a non-empty string or null, got {doc_type!r}")
 if not isinstance(body.get("review_reasons"), list):
     problems.append(
         f"review_reasons must be an array, got {type(body.get('review_reasons')).__name__}"

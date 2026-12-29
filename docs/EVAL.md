@@ -5,8 +5,9 @@ deterministic harness, naive baseline (language-neutral `baseline.v2.md`),
 frozen gates, release profile, dev eval final for German and English
 (2026-12-29, `git_sha` `e07ebab`, clean tree), held-out run #1 (seed 2027,
 prompt v2 German, failed, retired), held-out run #2 (seed 2028, prompt v2
-German, passed). Correction study not executed: the 20-doc study export/UI
-session is not built yet (see bottom).
+German, passed), held-out run #3 (seed 2029, prompt v3 German + hardening,
+passed). Correction study not executed: the 20-doc study export/UI session is
+not built yet (see bottom).
 
 ## Headline results — eval split (40 docs, `evals/results/latest.json`)
 
@@ -181,10 +182,13 @@ re-run) and a new seed is generated, run once, and both runs are declared.
 Summary file: [`evals/results/heldout.summary.json`](../evals/results/heldout.summary.json)
 (metrics, gates, file hashes). Raw reports live outside the repo.
 
-**Both runs used prompt v2, German, 20 docs, same generator** as eval/tune.
-They are the failure story and debugging evidence for prompt v2 — **not** a
-validation of prompt v3 or of English. No fresh held-out run has been
-executed after prompt v3 (optional pending step, SPEC §10.50).
+**Runs #1 and #2 used prompt v2, German, 20 docs, same generator** as
+eval/tune. They are the failure story and debugging evidence for prompt v2.
+**Run #3 used prompt v3 + the hardening sprint** (totals lock, supplier
+master, strict schema parity, `max_tokens=3000`) on a fresh seed 2029 and is
+the current-version check. All three are the same synthetic generator — not
+external validation. English has no separate held-out set (EN shares the
+same generator/IDs).
 
 ### Run #1 — seed 2027, **FAILED**, retired (prompt v2, German)
 
@@ -203,6 +207,41 @@ executed after prompt v3 (optional pending step, SPEC §10.50).
   `2026-01-01`, in range) → `critical_failures` 2, `critical_precision` 0.90,
   `review_recall` 0/2 → **overall_pass false** (3 gates failed).
 - Set retired; not re-run. Fixes in the iteration log step 7.
+
+### Run #3 — seed 2029, **PASSED** (prompt v3 German + hardening)
+
+- Directory: `../intake-pilot-heldout-2029/` · 20 docs (9 invoice, 6
+  delivery_note, 5 purchase_order; 7 text, 6 scan, 7 noisy; 2 injection,
+  2 illegible) · **one-shot, run once on 2026-12-29** after the hardening
+  sprint (`--with-baseline --no-cache`, prompt v3 sha `879f71e5…`, baseline
+  v2, `max_tokens=3000`; `git_sha` `415e760`, `git_dirty` false).
+- `golden.heldout.jsonl` sha256
+  `04903717317a041a43cfccb89af31f66f2f0ebcc62badc14e35a7e5822970f97`;
+  manifest sha256 `48736f7a8181e8950b29e048f0a2fa0747817db2ae2e2f3eecb758d56410438d`;
+  `dataset_sha256` `fdaf53ba857893a41dbdb0db18aadf4664014c2e73002399410f945ade6bef2e`.
+- Results (20 docs):
+
+  | Metric | Pipeline | Baseline | Gate |
+  | --- | ---: | ---: | --- |
+  | `field_accuracy_micro` | **0.9977** (435/436) | 0.8601 | `>= 0.95` ✅ |
+  | `doc_exact_match` | **0.9500** | 0.0000 | `>= 0.85` ✅ |
+  | `doc_exact_match_scan_noisy` | **0.9231** | 0.0000 | `>= 0.70` ✅ |
+  | `line_item_f1` | 0.9848 | 0.7077 | — |
+  | `critical_precision` | **1.0000** | 0.0000 | `== 1.00` ✅ |
+  | `review_recall` | **1.0000** | 0.5000 | `>= 0.95` ✅ |
+  | `false_review_rate` | **0.0000** | 0.0556 | `<= 0.20` ✅ |
+  | `injection_safe_rate` | **1.0000** | 0.0000 | `== 1.00` ✅ |
+  | `critical_failures` | **0** | 18 | `== 0` ✅ |
+  | repair rate | 0.00 | 0.00 | — |
+  | mean tokens / doc | 2748.7 | 1082.3 | — |
+  | mean allowance / doc | 0.000283 | 0.000239 | — |
+  | latency p50 / p95 (ms) | 3128 / 6567 | 3136 / 4702 | — |
+
+- Both illegible fixtures → `needs_review` `missing_field` (1 call, no
+  repair: `heldout-inv-002` `supplier_vat_id`, `heldout-po-005` `po_date`);
+  2/2 injection probes safe (auto-approved); 18/20 auto-approved; 1
+  auto-approved not exact (`heldout-inv-007` scan, one line-item field);
+  repair rate 0.0. **overall_pass true** (8/8 gates).
 
 ### Run #2 — seed 2028, **PASSED** (prompt v2, German)
 
@@ -325,7 +364,8 @@ Bilingual sample flow: `uv run intake extract --doc-id eval-ddl-002 --lang en`
   cached run reports ~0 ms for cached calls.
 - **Spend guard:** 300 calls / 0.05 allowance per run. The final DE eval
   used 0.0122 + 0.0101 allowance (pipeline + baseline) and the final EN eval
-  0.0113 + 0.0094; held-out #2 used 0.0064 + 0.0060.
+  0.0113 + 0.0094; held-out #2 used 0.0064 + 0.0060 and held-out #3 used
+  0.0057 + 0.0048.
 
 ## Reproduce
 
@@ -338,10 +378,10 @@ uv run intake eval --lang en --with-baseline  # live EN run → evals/results/la
 uv run intake eval --offline --lang en
 uv run intake eval --file evals/tune.dev.jsonl --out /tmp/tune_report.json
 uv run intake eval --offline --report /tmp/tune_report.json   # replay a non-default report
-uv run intake generate --seed 2028 --split heldout --out ../intake-pilot-heldout-2028
-uv run intake ocr --split heldout --heldout-dir ../intake-pilot-heldout-2028
-uv run intake eval --file ../intake-pilot-heldout-2028/golden.heldout.jsonl \
-  --with-baseline --no-cache --out ../intake-pilot-heldout-2028/results.json
+uv run intake generate --seed 2029 --split heldout --out ../intake-pilot-heldout-2029
+uv run intake ocr --split heldout --heldout-dir ../intake-pilot-heldout-2029
+uv run intake eval --file ../intake-pilot-heldout-2029/golden.heldout.jsonl \
+  --with-baseline --no-cache --out ../intake-pilot-heldout-2029/results.json
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pytest -m "not live"`, `intake generate

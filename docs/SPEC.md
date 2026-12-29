@@ -113,16 +113,19 @@ Special fixtures are included in the counts.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `eval` (gated, `evals/golden.dev.jsonl`) | 42 | 18 | 11 | 11 | 14 | 13 | 13 | 5 | 2 | 40 |
 | `tune` (`evals/tune.dev.jsonl`) | 42 | 19 | 12 | 11 | 14 | 14 | 14 | 1 | 1 | 42 |
-| `heldout` (outside repo, `../intake-pilot-heldout/`) | 2027 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
+| `heldout` run #1 (outside repo, `../intake-pilot-heldout/`) | 2027 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
+| `heldout` run #2 (outside repo, `../intake-pilot-heldout-2028/`) | 2028 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
+| `heldout` run #3 (outside repo, `../intake-pilot-heldout-2029/`) | 2029 | 9 | 6 | 5 | 7 | 6 | 7 | 2 | 2 | 20 |
 
 `eval` is the gated set and stays balanced; `tune` is used for prompt and
 validator iteration and must never be mixed with `eval` in metrics. `tune`
 holds the original 40 documents plus two appended special fixtures (§2.6):
 `tune-inv-041` (invoice, scan, clean IBAN-only injection) and `tune-ddl-042`
-(delivery note, noisy, illegible `related_order_no`). `heldout` is generated
-in M3, sealed outside the repo (sha256 recorded in `docs/EVAL.md`) and opened
-exactly once per set in M6 (run #1 seed 2027 failed and was retired; run #2
-seed 2028 passed — both prompt v2, German; §10.50).
+(delivery note, noisy, illegible `related_order_no`). `heldout` sets are
+generated separately, sealed outside the repo (sha256 recorded in
+`docs/EVAL.md`) and opened once per set: run #1 seed 2027 failed and was
+retired; run #2 seed 2028 passed with prompt v2, German; run #3 seed 2029
+passed 8/8 with prompt v3 + hardening (§10.50).
 
 ### 2.5 Ground truth JSONL
 
@@ -662,8 +665,9 @@ comparison, not a component ablation.
 - Held-out sets are sealed outside the repo with their sha256 in
   `docs/EVAL.md` and opened once (“one-shot, run once on YYYY-MM-DD”). If a
   gate fails, there is no re-run of the same set: a new seed is generated and
-  both runs are reported (seed 2027 failed and was retired; seed 2028 passed
-  — both run with prompt v2, German; no held-out was run after prompt v3).
+  all runs are reported (seed 2027 failed and was retired; seed 2028 passed
+  with prompt v2, German; seed 2029 passed 8/8 with prompt v3 + hardening,
+  German).
 - Mandatory slices; mandatory baseline for every headline metric.
 - Vocabulary: `critical_failures == 0`, p95, tokens, allowance — never `$`.
 
@@ -707,7 +711,7 @@ comparison, not a component ablation.
 
   ```json
   {
-    "sample_id": "tune-inv-001",
+    "sample_id": "tune-inv-002",
     "doc_type": "invoice",
     "fields": {"…": "…"},
     "line_items": [{"…": "…"}],
@@ -721,7 +725,8 @@ comparison, not a component ablation.
       "latency_ms": 2300,
       "repair_used": false,
       "llm_calls": 1,
-      "model": "deepseek-v4.1-flash"
+      "model": "deepseek-v4.1-flash",
+      "locked_totals": []
     }
   }
   ```
@@ -1068,9 +1073,10 @@ Decisions taken where the brief left room, choosing the simplest option:
     created after final CI. `worker/wrangler.jsonc` ships placeholder
     `.invalid` origins for `EXTRACT_URL`/`ALLOWED_ORIGIN` that must be
     replaced with your own Vercel URL before deploying the Worker; CI adds a
-    `worker` job (typecheck + `wrangler deploy --dry-run`). Held-out runs
-    remain prompt v2, German (run #1 seed 2027 failed; run #2 seed 2028
-    passed 8/8 for prompt v2); no held-out run exists after prompt v3.
+    `worker` job (typecheck + `wrangler deploy --dry-run`). Held-out runs:
+    run #1 seed 2027 failed (prompt v2, German), run #2 seed 2028 passed 8/8
+    (prompt v2, German), run #3 seed 2029 passed 8/8 (prompt v3 + hardening,
+    German; see `evals/results/heldout.summary.json`).
 51. **Output budget 3000 tokens.** `INTAKE_MAX_OUTPUT_TOKENS` and the live
     route's `MAX_OUTPUT_TOKENS` default to 3000 (was 1200). The reasoning
     model can spend more than 1200 completion tokens on a document; at 1200

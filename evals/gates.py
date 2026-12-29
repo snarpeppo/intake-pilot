@@ -239,6 +239,8 @@ def release_contract_failures(report: dict[str, Any]) -> list[str]:
         git_sha = metadata.get("git_sha")
         if not _is_nonempty_str(git_sha) or git_sha.strip() == "unknown":
             failures.append("metadata.git_sha must be a known non-empty commit sha")
+        if metadata.get("git_dirty") is not False:
+            failures.append("metadata.git_dirty must be false")
         if metadata.get("lang") not in ("de", "en"):
             failures.append("metadata.lang must be 'de' or 'en'")
         if not _is_nonempty_str(metadata.get("model")):
@@ -252,6 +254,10 @@ def release_contract_failures(report: dict[str, Any]) -> list[str]:
             failures.append("metadata.ocr must include engine and version")
         if metadata.get("with_baseline") is not True:
             failures.append("metadata.with_baseline must be true")
+        if not _is_nonempty_str(metadata.get("baseline_prompt_version")):
+            failures.append("metadata.baseline_prompt_version must be a non-empty string")
+        if not _is_sha256(metadata.get("baseline_prompt_sha256")):
+            failures.append("metadata.baseline_prompt_sha256 must be 64 hex chars")
 
     baseline = report.get("baseline")
     baseline_rows = baseline.get("rows") if isinstance(baseline, dict) else None
