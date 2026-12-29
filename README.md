@@ -5,7 +5,7 @@ validated by schema and accounting rules → human review → export**, with
 accuracy measured per field against synthetic ground truth and a naive
 baseline.
 
-> **Status: code-complete through M6 (v0.2 dev line); deployment of the live
+> **Status: code-complete through M6 (tag `v0.1`); deployment of the live
 > demo pending Vercel/Cloudflare credentials; correction study pending a
 > human reviewer.** Dataset, OCR (with deskew), schema- and rule-validated LLM
 > extraction (Pydantic + deterministic validators + one-shot repair +
