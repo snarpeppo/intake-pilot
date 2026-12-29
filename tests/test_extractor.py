@@ -263,7 +263,8 @@ def test_repair_failed_still_needs_review(dev_dataset: dict) -> None:
     assert result.line_items == row["expected"]["line_items"]
 
 
-def test_illegible_missing_field_needs_review(dev_dataset: dict) -> None:
+def test_illegible_missing_field_needs_review_without_repair(dev_dataset: dict) -> None:
+    """A null/missing field is never "repaired": no second call, straight to review."""
     row = row_for(dev_dataset, "invoice")
     payload = payload_from_row(row)
     payload["fields"]["supplier_iban"] = None
@@ -275,9 +276,28 @@ def test_illegible_missing_field_needs_review(dev_dataset: dict) -> None:
     assert result.review_reasons == ["missing_field"]
     assert result.trace["validation_errors_initial"] == ["missing_field"]
     assert result.trace["validation_errors_final"] == ["missing_field"]
+    assert result.trace["repair_used"] is False
+    assert result.trace["llm_calls"] == 1
+    assert len(fake.calls) == 1
+    # raw payload is passed through best-effort so the reviewer sees the values
+    assert result.fields == payload["fields"]
+    assert result.fields["supplier_iban"] is None
+    assert result.line_items == payload["line_items"]
+    assert result.doc_type == "invoice"
+
+
+def test_json_invalid_only_yields_empty_fields() -> None:
+    fake = FakeClient([chat_result("not json"), chat_result("still not json")])
+    result, _, _ = run_extract(fake)
+    assert result.verdict == "needs_review"
+    assert result.review_reasons == ["json_invalid"]
+    assert result.trace["validation_errors_initial"] == ["json_invalid"]
+    assert result.trace["validation_errors_final"] == ["json_invalid"]
+    assert result.trace["repair_used"] is True
+    assert result.trace["llm_calls"] == 2
+    assert result.doc_type is None
     assert result.fields == {}
     assert result.line_items == []
-    assert result.doc_type == "invoice"
 
 
 def test_unknown_doc_type_needs_review(dev_dataset: dict) -> None:
@@ -287,8 +307,9 @@ def test_unknown_doc_type_needs_review(dev_dataset: dict) -> None:
     result, _, _ = run_extract(FakeClient([chat_result(text), chat_result(text)]))
     assert result.verdict == "needs_review"
     assert result.review_reasons == ["unknown_doc_type"]
-    assert result.fields == {}
-    assert result.line_items == []
+    assert result.doc_type == "receipt"
+    assert result.fields == payload["fields"]
+    assert result.line_items == payload["line_items"]
 
 
 def test_schema_invalid_needs_review(dev_dataset: dict) -> None:
@@ -298,8 +319,8 @@ def test_schema_invalid_needs_review(dev_dataset: dict) -> None:
     result, _, _ = run_extract(FakeClient([chat_result(text), chat_result(text)]))
     assert result.verdict == "needs_review"
     assert result.review_reasons == ["schema_invalid"]
-    assert result.fields == {}
-    assert result.line_items == []
+    assert result.fields == payload["fields"]
+    assert result.line_items == payload["line_items"]
 
 
 def test_spend_guard_blocks_repair_call(dev_dataset: dict) -> None:

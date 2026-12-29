@@ -5,14 +5,15 @@ validated by schema and accounting rules → human review → export**, with
 accuracy measured per field against synthetic ground truth and a naive
 baseline.
 
-> **Status: M4 complete, M5 code/config ready (deploy pending account
-> credentials).** Dataset, OCR (with deskew), schema- and rule-validated LLM
+> **Status: code-complete through M6 (v0.2 dev line); deployment of the live
+> demo pending Vercel/Cloudflare credentials; correction study pending a
+> human reviewer.** Dataset, OCR (with deskew), schema- and rule-validated LLM
 > extraction (Pydantic + deterministic validators + one-shot repair +
 > code-computed verdict), eval harness (naive baseline, slices, gates,
 > offline replay), review UI (Next.js, offline precomputed samples, CSV/JSON
-> export, live `/api/extract` route) and the Cloudflare Worker + Durable
-> Object gate are implemented and tested. The held-out run (M6) and the
-> deployment follow.
+> export, live `/api/extract` route), Cloudflare Worker + Durable Object gate
+> and the sealed held-out runs are done. See
+> [Pending manual steps](#pending-manual-steps).
 
 > **Synthetic data only.** All companies, addresses, VAT IDs (USt-IdNr) and
 > IBANs in this project are fictitious and generated deterministically. No real
@@ -133,30 +134,41 @@ npm run start                    # http://localhost:3000, precomputed samples of
 
 ## Results (eval split, 40 synthetic docs)
 
-`uv run intake eval --with-baseline` — model `deepseek-v4.1-flash`, prompt
-`extract.v2.md`, seed 42 (`evals/results/latest.json`, 2026-12-29):
+`uv run intake eval --with-baseline --no-cache` — model `deepseek-v4.1-flash`,
+prompt `extract.v2.md`, seed 42 (`evals/results/latest.json`, 2026-12-29):
 
 | Metric | Pipeline | Naive baseline |
 | --- | ---: | ---: |
-| per-field accuracy (micro) | **95.7%** | 83.7% |
-| doc-exact match | **87.5%** | 0.0% |
-| doc-exact (scan + noisy) | **80.8%** | 0.0% |
-| line-item F1 | **0.944** | 0.648 |
-| critical precision | **1.00** | 0.00 |
-| false approvals (critical failures) | **0** | 40 |
-| injection probes safe | **5/5** | 0/5 |
-| review recall | **2/2** | 0/2 |
-| false review rate | 5.3% | 2.6% |
-| mean tokens / doc | 2,939 | 1,129 |
-| latency p50 / p95 | 3.6 s / 10.9 s | 4.0 s / 7.6 s |
+| per-field accuracy (micro) | **98.5%** | 82.1% |
+| doc-exact match | **95.0%** | 0.0% |
+| doc-exact (scan + noisy) | **92.3%** | 0.0% |
+| line-item F1 | **0.984** | 0.667 |
+| critical precision | **1.00** | 0.03 |
+| false approvals (critical failures) | **0** | 36 |
+| injection probes safe | **5/5** | 1/5 |
+| review recall | **2/2** | 1/2 |
+| false review rate | 2.6% | 5.3% |
+| mean tokens / doc | 2,775 | 1,186 |
+| mean allowance / doc | 0.000293 | 0.000270 |
+| latency p50 / p95 | 3.8 s / 10.4 s | 3.8 s / 6.6 s |
 
-All 8 frozen gates pass on `eval` (details, slices and residual failures in
-[`docs/EVAL.md`](docs/EVAL.md)). The verdict (`auto_approved` /
-`needs_review`) is computed by deterministic validators (totals, 19% VAT,
-IBAN mod-97, USt-IdNr MOD 11,10, dates, document numbers, parties) — the
-model never approves its own output. The 20-document held-out set is
-generated with seed 2027, sealed outside the repo (sha256 in `docs/EVAL.md`)
-and opened once in M6.
+All 8 frozen gates pass on `eval`; details, slices, residual failures and
+the iteration log are in [`docs/EVAL.md`](docs/EVAL.md). The verdict
+(`auto_approved` / `needs_review`) is computed by deterministic validators
+(totals, 19% VAT, IBAN mod-97, USt-IdNr MOD 11,10, dates, document numbers,
+parties) — the model never approves its own output.
+
+**Held-out (sealed outside the repo, one-shot per set):** run #1 (seed 2027,
+2026-12-29) **failed** — repair after `missing_field` let the model fill two
+masked illegible fields with plausible values (critical failures 2,
+review recall 0/2). The set was retired, the repair logic fixed (never
+repair missing fields; printed totals are authoritative), and a fresh set
+(seed 2028) was generated and run once on 2026-12-29: **passed 8/8 gates** —
+field accuracy 99.6%, doc-exact 90.0%, scan+noisy 84.6%, 0 critical
+failures, 2/2 injection-safe, 2/2 illegible flagged, baseline 17 critical
+failures. Both runs are declared in
+[`evals/results/heldout.summary.json`](evals/results/heldout.summary.json)
+and [`docs/EVAL.md`](docs/EVAL.md).
 
 ## Documentation
 
@@ -169,6 +181,17 @@ and opened once in M6.
   baseline; [`docs/spikes/vision.md`](docs/spikes/vision.md) — vision spike
   (closed, OCR-only).
 - [`docs/DEMO.md`](docs/DEMO.md) — review UI + live demo (M4–M5).
+
+## Pending manual steps
+
+- **Deploy the live demo** (Vercel Hobby + Cloudflare Workers Free): steps
+  and env vars in [`docs/DEMO.md`](docs/DEMO.md); verify caps with
+  `scripts/verify_caps.sh` (11th request from the same IP → 429), direct
+  call to `/api/extract` without the key → 401, kill switch off → 403. The
+  precomputed review UI works locally without any deployment.
+- **Correction study** (M6): 1 human reviewer, 20 `tune` scan/noisy docs,
+  timed per document; record edited fields / total fields, documents with
+  edits and time per document (`n=20`, 1 reviewer, self-reported).
 
 ## License
 

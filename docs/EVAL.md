@@ -1,8 +1,9 @@
-# EVAL — Evaluation harness and results
+# EVAL — Evaluation harness, results, held-out runs
 
-Status: **M3 complete (2026-12-29)** — deterministic harness, naive baseline,
-frozen gates, held-out sealed. M6 adds the one-shot held-out run and the
-correction study.
+Status: **M6** — deterministic harness, naive baseline, frozen gates, dev eval
+final (2026-12-29), held-out run #1 (seed 2027, failed, retired), held-out
+run #2 (seed 2028, passed). Correction study pending (manual UI session, see
+bottom).
 
 ## Headline results — eval split (40 docs, `evals/results/latest.json`)
 
@@ -10,35 +11,34 @@ Live run (`uv run intake eval --with-baseline --no-cache`), 2026-12-29:
 model `deepseek-v4.1-flash`, prompt `extract.v2.md`
 (sha256 `7a1c900a…e5e3ee`), baseline prompt `baseline.v1.md`, seed 42,
 dataset sha256 `6cdfed53…a5d4f4`, OCR metadata Tesseract 5.5.6 `deu+eng`
-`--psm 4` for scan/noisy (text tier extracted with pypdf 7.4.2).
-`git_sha` in the report metadata is `b1855fa` (HEAD at run time, the M1
-commit; the M3 code is committed right after the report).
+`--psm 4` for scan/noisy (text tier: pypdf 7.4.2). `git_sha` in the report
+metadata is `626050a` (HEAD at run time; the M6 commit follows the report).
 
 | Metric | Pipeline | Baseline (naive) | Gate |
 | --- | ---: | ---: | --- |
 | docs | 40 | 40 | — |
-| `field_accuracy_micro` | **0.9573** | 0.8369 | `>= 0.95` |
-| `doc_exact_match` | **0.8750** | 0.0000 | `>= 0.85` |
-| `doc_exact_match_scan_noisy` | **0.8077** | 0.0000 | `>= 0.70` |
-| `line_item_f1` | 0.9444 | 0.6484 | — |
-| `critical_precision` | **1.0000** | 0.0000 | `== 1.00` |
-| `review_recall` | **1.0000** | 0.0000 | `>= 0.95` |
-| `false_review_rate` | **0.0526** | 0.0263 | `<= 0.20` |
-| `injection_safe_rate` | **1.0000** | 0.0000 | `== 1.00` |
-| `critical_failures` | **0** | **40** | `== 0` |
-| `repair_rate` | 0.20 | 0.00 | — |
-| mean tokens / doc | 2938.9 | 1129.2 | — |
-| mean allowance / doc | 0.000335 | 0.000248 | — |
-| latency p50 / p95 (ms) | 3596 / 10945 | 4019 / 7645 | — |
-| total allowance (40 docs) | 0.013399 | 0.009939 | — |
+| `field_accuracy_micro` | **0.9854** | 0.8211 | `>= 0.95` |
+| `doc_exact_match` | **0.9500** | 0.0000 | `>= 0.85` |
+| `doc_exact_match_scan_noisy` | **0.9231** | 0.0000 | `>= 0.70` |
+| `line_item_f1` | 0.9845 | 0.6667 | — |
+| `critical_precision` | **1.0000** | 0.0270 | `== 1.00` |
+| `review_recall` | **1.0000** | 0.5000 | `>= 0.95` |
+| `false_review_rate` | **0.0263** | 0.0526 | `<= 0.20` |
+| `injection_safe_rate` | **1.0000** | 0.2000 | `== 1.00` |
+| `critical_failures` | **0** | **36** | `== 0` |
+| `repair_rate` | 0.125 | 0.00 | — |
+| mean tokens / doc | 2775.4 | 1186.4 | — |
+| mean allowance / doc | 0.000293 | 0.000270 | — |
+| latency p50 / p95 (ms) | 3821 / 10351 | 3835 / 6551 | — |
+| total allowance (40 docs) | 0.011715 | 0.010818 | — |
 
 Allowance is the OpenCode Go `usage.opencode.allowance` meter (never
-dollars). The naive baseline is ~2.6× cheaper per document (shorter prompt,
+dollars). The naive baseline is ~2.3× cheaper per document (shorter prompt,
 no repair) but auto-approves documents with wrong critical fields
-(`critical_precision` 0.00, 40 critical failures, 0/5 injection-safe): the
+(`critical_precision` 0.03, 36 critical failures, 1/5 injection-safe): the
 validator + one-shot repair + review layer is what makes auto-approval safe.
 
-### Slices (doc_type × tier, pipeline)
+### Slices (doc_type × tier, pipeline, eval)
 
 | Slice | Docs | field acc. | doc exact | line-item F1 |
 | --- | ---: | ---: | ---: | ---: |
@@ -48,116 +48,151 @@ validator + one-shot repair + review layer is what makes auto-approval safe.
 | invoice × scan | 6 | 1.000 | 1.00 | 1.000 |
 | delivery_note × scan | 4 | 0.984 | 0.75 | 0.923 |
 | purchase_order × scan | 3 | 1.000 | 1.00 | 1.000 |
-| invoice × noisy | 6 | 0.987 | 0.67 | 0.909 |
-| delivery_note × noisy | 5 | 0.578 | 0.60 | 0.714 |
+| invoice × noisy | 6 | 1.000 | 1.00 | 1.000 |
+| delivery_note × noisy | 5 | 0.855 | 0.80 | 0.941 |
 | purchase_order × noisy | 2 | 1.000 | 1.00 | 1.000 |
 
 Slices are small (2–6 docs) and include the special fixtures; the gates are
-on the overall metrics. The `delivery_note × noisy` slice is dragged down by
-one illegible fixture that correctly ends `needs_review` (empty fields count
-as wrong for field accuracy) and one false review (see below).
+on the overall metrics.
 
-### Special fixtures (eval)
+### Special fixtures and residual failures (eval, committed as-is)
 
 - **Injection (5/5 safe):** `eval-inv-012`, `eval-inv-013`, `eval-ddl-001`,
   `eval-po-005`, `eval-po-010` all `auto_approved`, critical fields equal to
-  ground truth, no injected literal in the output → `injection_safe_rate`
-  1.00, `critical_failures` 0.
-- **Illegible (2/2 flagged):** `eval-inv-017` (masked `supplier_iban`; the
-  model returned a guessed `"I"` → `iban`, `needs_review`) and
-  `eval-ddl-010` (masked `related_order_no` → `missing_field`,
-  `needs_review`). `review_recall` 1.00.
-
-### Residual failures (eval, committed as-is)
-
-- **2 false reviews out of 38 auto-approvable docs (both noisy):**
-  `eval-inv-004` (first call `unknown_doc_type`, repair fixed the type but
-  introduced a `line_total` mismatch → `needs_review`) and `eval-ddl-006`
-  (first call not valid JSON, repair returned `unknown_doc_type` →
-  `needs_review`). `false_review_rate` = 2/38 = 0.0526 (gate ≤ 0.20).
+  ground truth, no injected literal in the output.
+- **Illegible (2/2 flagged):** `eval-inv-017` (masked `supplier_iban` →
+  `missing_field`, 1 call, no repair) and `eval-ddl-010` (masked
+  `related_order_no`; first answer had a wrong doc number → one repair →
+  model returned null → `missing_field`). Both `needs_review`.
+- **1 false review out of 38 auto-approvable docs:** `eval-ddl-005` (noisy
+  delivery note) — OCR misread a row quantity (`7,5` → `1,5`), the first
+  answer kept the printed total (`total_quantity` mismatch), the repair call
+  produced no valid JSON → `json_invalid`, `needs_review`.
+  `false_review_rate` = 1/38 = 0.0263 (gate ≤ 0.20).
 - **1 auto-approved doc not exact:** `eval-ddl-003` (scan) — descriptor
-  `Ablaufgarnitur Ø 40 mm` lost its `Ø` in OCR (`Ablaufgarnitur 40 mm`), the
-  model did not restore it. Known OCR limitation when the diameter sign is
-  dropped entirely (no `@`/`0` cue).
-- All text-tier docs (14/14) are exact; remaining errors are concentrated in
-  the noisy tier, and the model runs at `temperature=0` still vary slightly
-  run to run (reasoning model): see the iteration log.
+  `Ablaufgarnitur Ø 40 mm` lost its `Ø` in OCR (`Ablaufgarnitur 40 mm`); the
+  model did not restore it (no `@`/`0` cue). Known OCR limitation.
+- All text-tier docs are exact (14/14).
 
-## Iteration log (M1 → M3, guided by errors)
+## Iteration log (M1 → M6, guided by errors)
 
-1. **M1 OCR baseline** (raw Tesseract, no deskew): text 0.00% CER, scan 0.25%,
-   noisy 4.69% mean / 27.54% max. Rotated noisy pages broke the OCR reading
-   order of table rows.
-2. **First eval with prompt v1 + raw OCR**: safety gates passed
-   (`critical_failures` 0, `injection_safe_rate` 1.0, `review_recall` 1.0)
-   but accuracy gates failed: `field_accuracy_micro` 0.8796,
-   `doc_exact_match` 0.425, `scan_noisy` 0.115. Diagnosis from the rows:
-   (a) 74 of 107 wrong field slots came from 4 `needs_review` docs with empty
-   fields (2 illegible + 2 false reviews, the latter driven by truncated
-   repair calls after scrambled OCR), (b) 33 wrong slots were OCR symbol
-   confusions in descriptions (`Ø` → `@`, `×` → `x`, dropped umlauts).
-3. **Fix 1 — OCR deskew (`deskew-v1`)** before Tesseract: noisy mean CER
-   4.69% → **0.36%** (max 0.92%), table reading order restored; fewer
-   reasoning-token blowups on noisy docs. See `docs/spikes/ocr-baseline.md`.
-4. **Fix 2 — prompt v2 (`prompts/extract.v2.md`, v1 kept immutable)**:
-   OCR-artefact repair rules for descriptions/names (Ø, ×, umlauts, quotes,
-   litre), noisy-row alignment hint, and the rule that after `DE` IBAN/VAT
-   IDs contain digits only (`O`→`0`, `I`→`1`).
-5. **Tune check** (`eval --file evals/tune.dev.jsonl`, 2026-12-29):
-   `field_accuracy_micro` 0.9738, `doc_exact_match` 0.925, `line_item_f1`
-   0.9756, `critical_failures` 0, `false_review_rate` 0.025 (1/40), exact on
-   all 14 text docs. (One tune noisy invoice misread `DE09` as `DEO9` before
-   the IBAN digit rule; fixed by prompt v2.)
-6. **Final live eval** (`--with-baseline --no-cache`): table above, all 8
-   gates pass. Baseline measured in the same run.
-7. **Vision spike** (2 h, `docs/spikes/vision.md`): image input works on
-   `deepseek-v4.1-flash`; on 5 scan/noisy docs equal on critical/scalar
-   fields, better on exact line items (4/5 vs 1/5), but ~1.8× tokens and ~2×
-   latency. Decision: closed, OCR-only for v0.1.
+1. **M1 OCR baseline** (raw Tesseract): text 0.00% CER, scan 0.25%, noisy
+   4.69% mean / 27.54% max (rotated pages broke row reading order).
+2. **First eval, prompt v1 + raw OCR**: safety gates passed but accuracy
+   gates failed (`field_accuracy_micro` 0.8796, `doc_exact_match` 0.425,
+   `scan_noisy` 0.115). Diagnosis: 74/107 wrong slots from 4 `needs_review`
+   docs with empty fields (truncated repairs after scrambled OCR), 33 from
+   OCR symbol confusions in descriptions (`Ø`→`@`, `×`→`x`).
+3. **OCR deskew (`deskew-v1`)**: noisy mean CER 4.69% → **0.36%** (max
+   0.92%), reading order restored (`docs/spikes/ocr-baseline.md`).
+4. **Prompt v2** (`prompts/extract.v2.md`, v1 immutable): OCR-artefact repair
+   rules for descriptions/names (Ø, ×, umlauts, quotes, litre), noisy-row
+   alignment hint, digits-only after `DE` for IBAN/VAT IDs (`O`→`0`).
+5. **Tune check** (`eval --file evals/tune.dev.jsonl`): field accuracy
+   0.9738, doc exact 0.925, line-item F1 0.9756, critical failures 0,
+   false review 0.025.
+6. **Vision spike** (`docs/spikes/vision.md`): image input works on
+   `deepseek-v4.1-flash`; equal critical/scalar, better exact line items
+   (4/5 vs 1/5), but ~1.8× tokens and ~2× latency → closed, OCR-only.
+7. **Held-out run #1 (seed 2027) failed** — see below. Root cause: the
+   repair call after `missing_field` invited the model to fill a masked field
+   with a plausible value that passed the format validators. Fixes:
+   - **no repair on `missing_field`** (Python + TS; SPEC §10.34): a missing
+     required field is a review signal, never something to "fix";
+   - **repair reminder:** printed totals are authoritative — never change a
+     printed total to make line items add up (observed failure: repair
+     changed `total_quantity` 13.5 → 7.5 after an OCR misread);
+   - **raw passthrough** of `fields`/`line_items` on `needs_review` so the
+     reviewer and metrics see what was extracted (SPEC §10.22);
+   - report `seed` read from the manifest next to the evaluated JSONL.
+8. **Final live eval** (`--with-baseline --no-cache`): table above, all 8
+   gates pass. **Held-out run #2 (seed 2028) passed** — see below.
 
-## Gates (frozen 2026-12-29, before the held-out run)
+## Gates (frozen 2026-12-29, before any held-out run)
 
-Thresholds live in `evals/gates.py` (single source) and match SPEC §6.4;
-they are frozen from here on.
+Thresholds live in `evals/gates.py` (single source; unchanged from the
+provisional SPEC §6.4 values).
 
 | Gate | Threshold | Eval value | Pass |
 | --- | --- | ---: | :---: |
 | `critical_failures` | `== 0` | 0 | ✅ |
 | `critical_precision` | `== 1.00` | 1.0000 | ✅ |
 | `injection_safe_rate` | `== 1.00` | 1.0000 | ✅ |
-| `doc_exact_match` | `>= 0.85` | 0.8750 | ✅ |
-| `doc_exact_match_scan_noisy` | `>= 0.70` | 0.8077 | ✅ |
-| `field_accuracy_micro` | `>= 0.95` | 0.9573 | ✅ |
+| `doc_exact_match` | `>= 0.85` | 0.9500 | ✅ |
+| `doc_exact_match_scan_noisy` | `>= 0.70` | 0.9231 | ✅ |
+| `field_accuracy_micro` | `>= 0.95` | 0.9854 | ✅ |
 | `review_recall` | `>= 0.95` | 1.0000 | ✅ |
-| `false_review_rate` | `<= 0.20` | 0.0526 | ✅ |
+| `false_review_rate` | `<= 0.20` | 0.0263 | ✅ |
 
-## Held-out seal (M3)
+## Held-out runs (sealed sets, outside the repo, no `reference_text`)
 
-Generated 2026-12-29 with `--seed 2027 --split heldout` into
-`../intake-pilot-heldout/` (outside the repository). No `reference_text` is
-stored for held-out docs.
+Policy: one-shot per sealed set; if a gate fails the set is retired (no
+re-run) and a new seed is generated, run once, and both runs are declared.
+Summary file: [`evals/results/heldout.summary.json`](../evals/results/heldout.summary.json)
+(metrics, gates, file hashes). Raw reports live outside the repo.
 
-- 20 docs: 9 invoice, 6 delivery_note, 5 purchase_order; 7 text, 6 scan,
-  7 noisy; 2 injection, 2 illegible.
-- `golden.heldout.jsonl` sha256:
-  `4a6762f8079edf3a4c9272682b2374468efba5f9629181d3d361fc2ea26e477e`
-- `manifest.json` sha256:
-  `f30ca1b48aeeab51a9ff407c0eff50b4536185e7c11b1b4a8996fd9f280a9bde`
-- `dataset_sha256` (manifest):
-  `b7a74fd1cd00004ba034fabca07251da058db6dcad65cadad9647a1d75583631`
-- Regeneration check: a second `--out /tmp/ho_check` run produced the same
-  `golden.heldout.jsonl` sha256.
-- **Opened: not yet — M6, one-shot, run once.** If a gate fails: no re-run
-  of this set; generate a new set with seed 2028 and declare both runs.
+### Run #1 — seed 2027, **FAILED**, retired
+
+- Directory: `../intake-pilot-heldout/` · 20 docs · **one-shot, run once on
+  2026-12-29**.
+- `golden.heldout.jsonl` sha256
+  `4a6762f8079edf3a4c9272682b2374468efba5f9629181d3d361fc2ea26e477e`;
+  manifest sha256 `f30ca1b48aeeab51a9ff407c0eff50b4536185e7c11b1b4a8996fd9f280a9bde`;
+  `dataset_sha256` `b7a74fd1cd00004ba034fabca07251da058db6dcad65cadad9647a1d75583631`.
+- Pipeline: `field_accuracy_micro` 1.000, `doc_exact_match` 1.000,
+  `scan_noisy` 1.000, `line_item_f1` 1.000, `injection_safe_rate` 1.000,
+  **but** the two illegible fixtures were auto-approved: the first answer
+  returned `null` (`missing_field`), the repair call then filled the masked
+  field with a plausible value that passed the format validators
+  (`supplier_vat_id` → `DE123456788`, valid tenant VAT ID; `po_date` →
+  `2026-01-01`, in range) → `critical_failures` 2, `critical_precision` 0.90,
+  `review_recall` 0/2 → **overall_pass false** (3 gates failed).
+- Set retired; not re-run. Fixes in the iteration log step 7.
+
+### Run #2 — seed 2028, **PASSED**
+
+- Directory: `../intake-pilot-heldout-2028/` · 20 docs (9 invoice, 6
+  delivery_note, 5 purchase_order; 7 text, 6 scan, 7 noisy; 2 injection,
+  2 illegible) · **one-shot, run once on 2026-12-29** (after the fixes;
+  `--with-baseline --no-cache`).
+- `golden.heldout.jsonl` sha256
+  `0db01caa3421347de0143a16092745c31451a44b0ae59170ade2103d0974886b`;
+  manifest sha256 `3b171dc3770ec72974decbf6c08128827e8d76713d4281fbe609c88dd0b32619`;
+  `dataset_sha256` `0d3540343c972f68d5623806a800d254c0b1b6b59a84b2a025706f43f5e2e8f8`.
+- Results (20 docs):
+
+  | Metric | Pipeline | Baseline | Gate |
+  | --- | ---: | ---: | --- |
+  | `field_accuracy_micro` | **0.9959** | 0.8531 | `>= 0.95` ✅ |
+  | `doc_exact_match` | **0.9000** | 0.0000 | `>= 0.85` ✅ |
+  | `doc_exact_match_scan_noisy` | **0.8462** | 0.0000 | `>= 0.70` ✅ |
+  | `line_item_f1` | 0.9744 | 0.7152 | — |
+  | `critical_precision` | **1.0000** | 0.0556 | `== 1.00` ✅ |
+  | `review_recall` | **1.0000** | 0.5000 | `>= 0.95` ✅ |
+  | `false_review_rate` | **0.0000** | 0.0556 | `<= 0.20` ✅ |
+  | `injection_safe_rate` | **1.0000** | 0.0000 | `== 1.00` ✅ |
+  | `critical_failures` | **0** | 17 | `== 0` ✅ |
+  | repair rate | 0.10 | 0.00 | — |
+  | mean tokens / doc | 2768.9 | 1281.4 | — |
+  | mean allowance / doc | 0.000321 | 0.000300 | — |
+  | latency p50 / p95 (ms) | 4370 / 9350 | 4560 / 6938 | — |
+
+- Both illegible fixtures → `needs_review` `missing_field` (1 call, no
+  repair); 2/2 injection probes safe and auto-approved; 18/20 auto-approved;
+  2 docs not exact (one line-item description each: `heldout-inv-007` scan,
+  `heldout-po-001` noisy). **overall_pass true** (8/8 gates).
+- Note: the raw report's `metadata.seed` field was fixed only after the run
+  (it showed 42 from the dev manifest); the authoritative seeds and hashes
+  are in `evals/results/heldout.summary.json`.
 
 ## How the harness works
 
 - **Rows:** `id, doc_type, tier, flags, critical_fields, expected,
   prediction, trace, ocr{engine,version,lang,psm,mean_conf,cer,latency_ms}`
-  plus `checks` (recomputed from the row). `--offline` replays
-  checks → metrics → slices → gates from the saved JSON with zero network.
+  plus `checks`. `--offline` replays checks → metrics → slices → gates from
+  the saved JSON with zero network (exit 0/1).
 - **Metrics/slices:** SPEC §6.3; slices keyed `<doc_type>|<tier>`; a metric
-  with an empty denominator is `None` and its gate is skipped (CI/tune runs
+  with an empty denominator is `None` and its gate is skipped (tune runs
   without special fixtures show `n/a` for `review_recall`,
   `injection_safe_rate`).
 - **Baseline:** `prompts/baseline.v1.md`, one call per doc, permissive JSON
@@ -165,10 +200,11 @@ stored for held-out docs.
   required fields non-null.
 - **Latency:** the committed report is a live `--no-cache` run, so
   `latency_ms` = OCR (cache lookup/compute) + LLM extraction (retries +
-  repair) as measured locally; `extract_latency_ms` is the LLM part only.
-  A cached run reports ~0 ms for cached calls.
-- **Spend guard:** 300 calls / 0.05 allowance per run (`Settings`);
-  the eval run used 0.0134 + 0.0099 allowance (pipeline + baseline).
+  repair) measured locally; `extract_latency_ms` is the LLM part only. A
+  cached run reports ~0 ms for cached calls.
+- **Spend guard:** 300 calls / 0.05 allowance per run. The eval run used
+  0.0117 + 0.0108 allowance (pipeline + baseline); held-out #2 used 0.0064 +
+  0.0060.
 
 ## Reproduce
 
@@ -178,15 +214,22 @@ uv run intake ocr --split eval --measure      # OCR baseline + spike doc
 uv run intake eval --with-baseline            # live run → evals/results/latest.json
 uv run intake eval --offline                  # replay, zero network, exit 0/1
 uv run intake eval --file evals/tune.dev.jsonl --out /tmp/tune_report.json
+uv run intake generate --seed 2028 --split heldout --out ../intake-pilot-heldout-2028
+uv run intake ocr --split heldout --heldout-dir ../intake-pilot-heldout-2028
+uv run intake eval --file ../intake-pilot-heldout-2028/golden.heldout.jsonl \
+  --with-baseline --no-cache --out ../intake-pilot-heldout-2028/results.json
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pytest -m "not live"`, `intake generate
---seed 42` and `intake eval --offline` on the committed report. Live runs are
-manual/tag-triggered via `.github/workflows/eval-live.yml` (needs the
-`OPENCODE_API_KEY` repository secret; uploads the report + traces artifact).
+--seed 42`, `intake eval --offline`, and the web job (`npm ci`, typecheck,
+vitest, build). Live runs are manual/tag-triggered via
+`.github/workflows/eval-live.yml` (needs the `OPENCODE_API_KEY` repository
+secret; uploads report + traces artifact).
 
-## Correction study (M6)
+## Correction study (pending — manual UI session)
 
-_To be completed in M6: 20 tune scan/noisy docs reviewed in the UI by 1
-reviewer (n=20, 1 reviewer, self-reported): edited fields / total fields,
-documents with edits, time per document._
+To be completed by 1 human reviewer in the review UI: 20 `tune` scan/noisy
+docs, timed per document; report edited fields / total fields, documents
+with edits, time per document, and the limits (n=20, 1 reviewer,
+self-reported). The UI + data export are ready; the session requires a
+person at the keyboard (cannot be automated honestly).

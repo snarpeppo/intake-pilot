@@ -106,8 +106,12 @@ def _load_reference_texts() -> dict[str, str]:
     return refs
 
 
-def _load_manifest_seed() -> int | None:
-    for candidate in (paths.MANIFEST_PATH, HELDOUT_DIR_DEFAULT / "manifest.json"):
+def _load_manifest_seed(jsonl_path: Path | None = None) -> int | None:
+    candidates: list[Path] = []
+    if jsonl_path is not None:
+        candidates.append(jsonl_path.parent / "manifest.json")
+    candidates += [paths.MANIFEST_PATH, HELDOUT_DIR_DEFAULT / "manifest.json"]
+    for candidate in candidates:
         if candidate.is_file():
             try:
                 return int(json.loads(candidate.read_text(encoding="utf-8")).get("seed"))
@@ -210,7 +214,7 @@ def _build_report(
         "model": settings.intake_model,
         "prompt_version": prompt.version,
         "prompt_sha256": prompt.sha256,
-        "seed": _load_manifest_seed(),
+        "seed": _load_manifest_seed(jsonl_path),
         "dataset_sha256": _sha256_file(jsonl_path),
         "ocr": ocr_meta,
         "gates": {name: f"{rule['op']} {rule['threshold']}" for name, rule in GATES.items()},
