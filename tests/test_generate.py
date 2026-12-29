@@ -318,14 +318,30 @@ def test_content_packs_and_formatters() -> None:
         C.texts("fr")
 
 
+def _semantic_rows(path: Path) -> list[dict]:
+    """Rows without platform-dependent document hashes/paths."""
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        row.pop("sha256", None)
+        row.pop("file", None)
+        rows.append(row)
+    return rows
+
+
 def test_german_generation_matches_committed_dataset(dev_dataset: dict) -> None:
-    """v0.1 German docs/ground truth are byte-identical after the multilingual refactor."""
+    """v0.1 German ground truth is unchanged after the multilingual refactor.
+
+    Document sha256 can differ across platforms (PDF/PNG rasterizers), so the
+    comparison is on the semantic rows (ids, tiers, flags, expected values,
+    critical fields); same-platform byte determinism is covered by
+    ``test_generation_is_deterministic``.
+    """
     from intake import paths
 
     out = dev_dataset["out"]
-    assert (out / "evals" / "golden.dev.jsonl").read_bytes() == paths.GOLDEN_DEV_PATH.read_bytes()
-    assert (out / "evals" / "tune.dev.jsonl").read_bytes() == paths.TUNE_DEV_PATH.read_bytes()
-    assert dev_dataset["summary"]["dataset_sha256"] == "841a23aed1a39e0a1095837650b0d3dd77d78fc83ab3dbc40c0bd1c2de0a70e8"
+    assert _semantic_rows(out / "evals" / "golden.dev.jsonl") == _semantic_rows(paths.GOLDEN_DEV_PATH)
+    assert _semantic_rows(out / "evals" / "tune.dev.jsonl") == _semantic_rows(paths.TUNE_DEV_PATH)
 
 
 def test_english_dataset_generation(tmp_path: Path) -> None:
