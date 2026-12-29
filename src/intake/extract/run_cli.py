@@ -23,12 +23,14 @@ from intake.ocr.engine import ocr_cached
 TRACES_PATH = paths.DATA_DIR / "traces.jsonl"
 
 
-def _load_manifest() -> dict[str, Any]:
+def _load_manifest(lang: str = "de") -> dict[str, Any]:
+    manifest_path = paths.dev_paths(lang)["manifest"]
     try:
-        return json.loads(paths.MANIFEST_PATH.read_text(encoding="utf-8"))
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
+        suffix = "" if lang == "de" else f" --lang {lang}"
         raise FileNotFoundError(
-            "data/manifest.json not found; run `intake generate --seed 42` first"
+            f"{manifest_path} not found; run `intake generate --seed 42{suffix}` first"
         ) from exc
 
 
@@ -47,14 +49,16 @@ def _build_runner(settings: Settings, *, use_cache: bool) -> tuple[OpenCodeGoCli
     return client, runner
 
 
-def _extract_one(doc: dict[str, Any], runner: LLMRunner, settings: Settings) -> ExtractionResult:
+def _extract_one(
+    doc: dict[str, Any], runner: LLMRunner, settings: Settings, lang: str = "de"
+) -> ExtractionResult:
     doc_path = paths.DATA_DIR / doc["file"]
     if not doc_path.is_file():
         raise FileNotFoundError(
             f"document {doc['id']} not found at {doc_path}; run `intake generate` first"
         )
     ocr = ocr_cached(
-        doc["id"], doc_path, doc["tier"], doc["sha256"], paths.DATA_DIR / "ocr" / doc["split"]
+        doc["id"], doc_path, doc["tier"], doc["sha256"], paths.dev_paths(lang)["ocr_dir"] / doc["split"]
     )
     result = extract_document(
         runner,
@@ -69,11 +73,13 @@ def _extract_one(doc: dict[str, Any], runner: LLMRunner, settings: Settings) -> 
     return result
 
 
-def cmd_extract(doc_id: str | None, split: str | None, *, no_cache: bool = False) -> int:
+def cmd_extract(
+    doc_id: str | None, split: str | None, *, no_cache: bool = False, lang: str = "de"
+) -> int:
     if not doc_id and not split:
         print("intake extract: specify --doc-id <id> or --split eval|tune|all", file=sys.stderr)
         return 2
-    manifest = _load_manifest()
+    manifest = _load_manifest(lang)
     docs: list[dict[str, Any]] = manifest.get("docs", [])
     settings = Settings()
     client, runner = _build_runner(settings, use_cache=not no_cache)
@@ -84,7 +90,7 @@ def cmd_extract(doc_id: str | None, split: str | None, *, no_cache: bool = False
                 if not matches:
                     print(f"intake extract: unknown doc id {doc_id!r}", file=sys.stderr)
                     return 2
-                result = _extract_one(matches[0], runner, settings)
+                result = _extract_one(matches[0], runner, settings, lang)
                 payload = {**result.contract(), "trace_id": result.trace_id}
                 print(json.dumps(payload, ensure_ascii=False, indent=2))
                 return 0
@@ -100,7 +106,7 @@ def cmd_extract(doc_id: str | None, split: str | None, *, no_cache: bool = False
             allowance_sum = 0.0
             allowance_any = False
             for index, doc in enumerate(selected, start=1):
-                result = _extract_one(doc, runner, settings)
+                result = _extract_one(doc, runner, settings, lang)
                 verdicts[result.verdict] = verdicts.get(result.verdict, 0) + 1
                 for code in result.review_reasons:
                     reason_counts[code] = reason_counts.get(code, 0) + 1

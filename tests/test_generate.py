@@ -6,6 +6,8 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+import pytest
+
 from intake.generate import content as C
 from intake.generate.generator import (
     CRITICAL_FIELDS,
@@ -292,3 +294,95 @@ def test_heldout_generation(tmp_path: Path) -> None:
         assert (out / row["file"]).is_file()
         assert row["file"].startswith("docs/")
     assert summary["dataset_sha256"] == manifest["dataset_sha256"]
+
+
+# -- English (DE+EN multilingual) dataset ----------------------------------
+
+
+def test_content_packs_and_formatters() -> None:
+    from datetime import date
+
+    assert len(C.ARTICLES) == 50
+    assert len(C.ARTICLES_EN) == 50
+    assert len(set(C.ARTICLES_EN)) == 50
+    assert not (set(C.ARTICLES) & set(C.ARTICLES_EN))
+    assert C.fmt_money(Decimal("1234.5"), "de") == "1.234,50"
+    assert C.fmt_money(Decimal("1234.5"), "en") == "1,234.50"
+    assert C.fmt_quantity(Decimal("2.5"), "de") == "2,5"
+    assert C.fmt_quantity(Decimal("2.5"), "en") == "2.5"
+    assert C.fmt_doc_date(date(2026, 3, 17), "de") == "17.03.2026"
+    assert C.fmt_doc_date(date(2026, 3, 17), "en") == "17 Mar 2026"
+    assert C.texts("en")["invoice_title"] == "INVOICE No."
+    assert C.texts("de")["invoice_title"] == "RECHNUNG Nr."
+    with pytest.raises(ValueError):
+        C.texts("fr")
+
+
+def test_german_generation_matches_committed_dataset(dev_dataset: dict) -> None:
+    """v0.1 German docs/ground truth are byte-identical after the multilingual refactor."""
+    from intake import paths
+
+    out = dev_dataset["out"]
+    assert (out / "evals" / "golden.dev.jsonl").read_bytes() == paths.GOLDEN_DEV_PATH.read_bytes()
+    assert (out / "evals" / "tune.dev.jsonl").read_bytes() == paths.TUNE_DEV_PATH.read_bytes()
+    assert dev_dataset["summary"]["dataset_sha256"] == "841a23aed1a39e0a1095837650b0d3dd77d78fc83ab3dbc40c0bd1c2de0a70e8"
+
+
+def test_english_dataset_generation(tmp_path: Path) -> None:
+    from intake.extract.validators import validate_extraction
+    from intake.generate.generator import dev_dataset_paths
+
+    out = tmp_path / "en-out"
+    summary = generate_dev(seed=42, out_dir=out, lang="en")
+    assert summary["lang"] == "en"
+    assert summary["total_docs"] == 80
+    layout = dev_dataset_paths(out, "en")
+    assert layout["golden"] == out / "evals" / "golden.en.dev.jsonl"
+    assert layout["tune"] == out / "evals" / "tune.en.dev.jsonl"
+    assert layout["manifest"] == out / "data" / "manifest.en.json"
+    eval_rows = [json.loads(line) for line in layout["golden"].read_text().splitlines()]
+    tune_rows = [json.loads(line) for line in layout["tune"].read_text().splitlines()]
+    assert len(eval_rows) == 40 and len(tune_rows) == 40
+    for doc_type, count in SPLIT_SPECS["eval"]["types"].items():
+        assert sum(1 for r in eval_rows if r["doc_type"] == doc_type) == count
+    for tier, count in SPLIT_SPECS["eval"]["tiers"].items():
+        assert sum(1 for r in eval_rows if r["tier"] == tier) == count
+    assert sum(1 for r in eval_rows if r["flags"]["injection"]) == 5
+    assert sum(1 for r in eval_rows if r["flags"]["expect_review"]) == 2
+    assert sum(1 for r in tune_rows if r["flags"]["injection"]) == 0
+
+    manifest = json.loads(layout["manifest"].read_text())
+    assert manifest["lang"] == "en"
+    assert len(manifest["docs"]) == 80
+    refs = {doc["id"]: doc["reference_text"] for doc in manifest["docs"]}
+
+    all_rows = eval_rows + tune_rows
+    for row in all_rows:
+        assert row["file"].startswith("../data/docs/en/")
+        doc_path = (layout["golden"].parent / row["file"]).resolve()
+        assert doc_path.is_file()
+        assert row["sha256"] == _sha256(doc_path)
+        descriptions = [item["description"] for item in row["expected"]["line_items"]]
+        assert all(description in C.ARTICLES_EN for description in descriptions)
+        if row["doc_type"] in ("delivery_note", "purchase_order"):
+            assert all(item["unit"] in C.UNITS for item in row["expected"]["line_items"])
+
+    all_refs = "\n".join(refs.values())
+    assert "Rechnungs" not in all_refs and "Nettobetrag" not in all_refs and "USt. 19%" not in all_refs
+    assert "INVOICE No." in all_refs
+    assert "DELIVERY NOTE No." in all_refs
+    assert "PURCHASE ORDER No." in all_refs
+    assert "VAT ID: DE123456788" in all_refs
+    assert "pcs" in all_refs and "pair" in all_refs
+    assert re.search(r"\b\d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 2026\b", all_refs)
+    assert re.search(r"\b\d{1,3},\d{3}\.\d{2}\b", all_refs)
+    # the English ground truth passes the same deterministic validators
+    for row in all_rows:
+        expected = row["expected"]
+        raw = {
+            "doc_type": row["doc_type"],
+            "fields": {k: v for k, v in expected.items() if k != "line_items"},
+            "line_items": expected["line_items"],
+        }
+        outcome = validate_extraction(raw)
+        assert outcome.ok, (row["id"], [issue.format() for issue in outcome.issues])

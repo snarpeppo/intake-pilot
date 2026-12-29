@@ -26,6 +26,7 @@ def test_defaults_match_spec(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.intake_usage_url == DEFAULT_USAGE_URL == "https://opencode.ai/zen/go/v1/usage"
     assert s.intake_max_output_tokens == 1200
     assert s.intake_request_timeout_s == 60
+    assert s.intake_ocr_langs == "deu+eng"
     assert s.intake_max_calls_per_run == 300
     assert s.intake_max_allowance_per_run == 0.05
     assert s.intake_demo_enabled is False

@@ -20,7 +20,9 @@ fields; it is never asked to guess.
 
 - Deterministic synthetic generator: 80 dev documents (40 `eval` + 40 `tune`),
   3 document types × 3 scan tiers; 20 held-out documents outside the repo.
-- OCR: embedded PDF text layer (pypdf) → Tesseract `deu+eng` (`--psm 4`).
+- OCR: embedded PDF text layer (pypdf) → Tesseract `deu+eng` (`--psm 4`), deskewed.
+- German **and English** documents of the same tenant/jurisdiction
+  (`--lang de|en`, v0.2; same validators and canonical contract).
 - Extraction: one LLM call (OpenCode Go, `deepseek-v4.1-flash`) → permissive
   JSON parse → Pydantic schema → deterministic validators → at most one repair
   call → verdict `auto_approved | needs_review` + `review_reasons[]`.
@@ -39,7 +41,7 @@ fields; it is never asked to guess.
 Real documents or arbitrary uploads in production; multi-user auth or a
 database; email/IMAP ingestion; ERP/DATEV/lexoffice export; handwriting;
 multi-page documents or complex tables; layout models (LayoutLM/Donut);
-languages beyond `deu+eng`; VAT rates other than 19%; currencies other than
+languages beyond German and English; VAT rates other than 19%; currencies other than
 EUR; model training/fine-tuning; RAG/chat/vector search; LLM-as-judge;
 streaming; MCP; multi-agent systems; Kubernetes/Terraform; Hugging Face Spaces;
 Playwright.
@@ -653,6 +655,7 @@ tested by `pytest` (Python validators) and `vitest` (TypeScript validators in
 | `INTAKE_USAGE_URL` | `https://opencode.ai/zen/go/v1/usage` | Usage meters |
 | `INTAKE_MAX_OUTPUT_TOKENS` | `1200` | Extraction `max_tokens` |
 | `INTAKE_REQUEST_TIMEOUT_S` | `60` | HTTP timeout |
+| `INTAKE_OCR_LANGS` | `deu+eng` | Tesseract language list for scan/noisy OCR |
 | `INTAKE_MAX_CALLS_PER_RUN` | `300` | Spend guard (calls) |
 | `INTAKE_MAX_ALLOWANCE_PER_RUN` | `0.05` | Spend guard (allowance) |
 | `INTAKE_DEMO_ENABLED` | `false` | Live demo kill switch |
@@ -822,3 +825,41 @@ Decisions taken where the brief left room, choosing the simplest option:
     (`line_total`, `lines_sum`, `vat`, `gross`, `iban`, `vat_id`, `date`,
     `doc_no`, `total_quantity`, `party`). `repair_used` is false and
     `llm_calls` is 1 when the repair is skipped.
+
+35. **Multilingual DE + EN (v0.2).** The pipeline supports German and English
+    documents of the same tenant and jurisdiction (DE rules unchanged: EUR,
+    19% VAT, DE IBAN/VAT IDs, canonical unit tokens). `--lang de|en` exists on
+    `generate`, `ocr`, `extract` and `eval` (default `de`). The German dataset
+    and files are unchanged (byte-identical, same `dataset_sha256`); the
+    English dataset lives beside it: `evals/golden.en.dev.jsonl`,
+    `evals/tune.en.dev.jsonl`, `data/manifest.en.json`, documents under
+    `data/docs/en/`, OCR cache `data/ocr/en/<split>/`, report
+    `evals/results/latest.en.json`, OCR spike `docs/spikes/ocr-baseline.en.md`.
+36. **Prompt v3 is the default extraction prompt** (v1/v2 remain immutable):
+    German **or** English documents; dates `DD.MM.YYYY`, `DD/MM/YYYY` or
+    `DD MMM YYYY` → ISO; money `1.234,56` or `1,234.56` → `"1234.56"`;
+    quantities `2,5`/`2.5` → canonical; `vat_rate` from `USt. 19%`/`VAT 19%`;
+    `unit` mapped to the canonical tokens `Stück`/`m`/`Paar`/`Set`
+    (`pcs`/`pc`/`piece(s)`/`Stück` → `Stück`, `pair(s)`/`Paar` → `Paar`,
+    `set`/`Set` → `Set`, `m` → `m`); descriptions copied verbatim in the
+    document language (never translated); bilingual labels/roles.
+37. **English document template.** English labels (`INVOICE No.`,
+    `DELIVERY NOTE No.`, `PURCHASE ORDER No.`, `VAT ID:`, `Invoice date:`,
+    `Net amount:`, `VAT 19%:`, `Gross amount:`, `Total quantity:`,
+    `Order no.:`, `Supplier:` …), 50 English article descriptions, English
+    notes and English injection templates; dates `DD MMM YYYY`, money
+    `1,234.56`, quantities `2.5`, display units `pcs`/`pair`/`set`/`m`.
+    Company names, addresses, VAT IDs, IBANs, document-number schemes and the
+    expected/contract values stay identical.
+38. **OCR language is configurable**: `INTAKE_OCR_LANGS` (default `deu+eng`)
+    feeds Tesseract for scan/noisy tiers in both languages (English docs
+    contain German proper names/addresses, so `deu+eng` stays the default).
+    OCR cache entries store the language and are invalidated when it changes.
+39. **Injection leak normalization (EN).** Number variants used for leak
+    detection include English grouped numbers (`81,234.56`) in addition to
+    canonical and German formats.
+40. **EN regression guarantees.** Tests assert: DE generation is byte-identical
+    to the committed v0.1 `eval`/`tune` JSONL; the EN dataset has the same
+    counts (40 + 40, 3 types × 3 tiers, 5 + 2 specials in eval) and all EN
+    ground-truth payloads pass the Python validators. The frozen gates apply
+    unchanged to the EN eval split.

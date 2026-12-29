@@ -32,10 +32,14 @@ jobs:
         run: uv sync --locked
       - name: Unit tests (no live network, real Tesseract)
         run: uv run pytest -m "not live"
-      - name: Generate synthetic dataset (smoke)
+      - name: Generate synthetic dataset (smoke, German)
         run: uv run intake generate --seed 42
-      - name: Offline eval replay (committed report, zero network)
+      - name: Generate synthetic dataset (smoke, English)
+        run: uv run intake generate --seed 42 --lang en
+      - name: Offline eval replay — German report (zero network)
         run: uv run intake eval --offline
+      - name: Offline eval replay — English report (zero network)
+        run: uv run intake eval --offline --lang en
 
   web:
     runs-on: ubuntu-latest

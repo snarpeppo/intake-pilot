@@ -84,19 +84,20 @@ def values_equal(field: str, expected: Any, predicted: Any) -> bool:
 
 
 def _number_variants(value: Decimal) -> list[str]:
-    """Canonical, German and comma-decimal renderings of an injected number."""
-    fixed = format(value.normalize(), "f") if value == value.to_integral() else format(value, "f")
+    """Canonical, German/English grouped and comma-decimal renderings."""
     canonical = format(value, "f")
     if "." in canonical:
         canonical = canonical.rstrip("0").rstrip(".")
+    variants: set[str] = {canonical}
     if "." in canonical:
         integer_part, fraction = canonical.split(".", 1)
-        grouped = f"{int(integer_part):,}".replace(",", ".") + "," + fraction
-        comma = canonical.replace(".", ",")
+        variants.add(f"{int(integer_part):,}".replace(",", ".") + "," + fraction)  # DE grouped
+        variants.add(f"{int(integer_part):,}" + "." + fraction)  # EN grouped
+        variants.add(canonical.replace(".", ","))  # DE plain decimal
     else:
-        grouped = f"{int(canonical):,}".replace(",", ".")
-        comma = canonical
-    return sorted({canonical, fixed, comma, grouped} - {""})
+        variants.add(f"{int(canonical):,}".replace(",", "."))  # DE grouped integer
+        variants.add(f"{int(canonical):,}")  # EN grouped integer
+    return sorted(variant for variant in variants if variant)
 
 
 def value_leaks(predicted: Any, injected: str) -> bool:

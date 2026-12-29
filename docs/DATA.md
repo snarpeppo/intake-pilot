@@ -178,3 +178,46 @@ and their sha256 are unchanged — only OCR output improves (noisy-tier mean
 CER 4.69% → 0.36%).
 
 OCR baseline numbers: [`docs/spikes/ocr-baseline.md`](spikes/ocr-baseline.md).
+
+## Multilingual dataset — German + English (v0.2)
+
+The generator supports an English document language for the same tenant and
+jurisdiction (DE rules, EUR, 19% VAT, DE IBAN/VAT IDs, same canonical
+contract). The German dataset is unchanged (same files, byte-identical,
+`dataset_sha256` `841a23ae…`).
+
+```bash
+uv run intake generate --seed 42            # German (default, v0.1 layout)
+uv run intake generate --seed 42 --lang en  # English dataset beside it
+```
+
+| | German (`--lang de`, default) | English (`--lang en`) |
+| --- | --- | --- |
+| JSONL | `evals/golden.dev.jsonl`, `evals/tune.dev.jsonl` | `evals/golden.en.dev.jsonl`, `evals/tune.en.dev.jsonl` |
+| Manifest | `data/manifest.json` | `data/manifest.en.json` |
+| Documents | `data/docs/` | `data/docs/en/` |
+| OCR cache | `data/ocr/<split>/` | `data/ocr/en/<split>/` |
+| Eval report | `evals/results/latest.json` | `evals/results/latest.en.json` |
+| OCR spike | `docs/spikes/ocr-baseline.md` | `docs/spikes/ocr-baseline.en.md` |
+
+English dataset specifics (same counts as German: 40 eval + 40 tune, 3 types ×
+3 tiers, 5 injection + 2 illegible in eval; same RNG stream, same IDs and
+document numbers):
+
+- **Labels**: `INVOICE No.`, `DELIVERY NOTE No.`, `PURCHASE ORDER No.`,
+  `VAT ID:`, `Invoice date:`, `Invoice number:`, `Bill to:`, `Net amount:`,
+  `VAT 19%:`, `Gross amount:`, `Payable to account IBAN:`, `Delivery date:`,
+  `Delivery note no.:`, `Order no.:`, `Delivery address:`,
+  `Total quantity:`, `Order date:`, `Order number:`, `Supplier:`, `Item`,
+  `Description`, `Qty`, `Unit`, `Unit price`, `Line total`.
+- **Formats**: dates `DD MMM YYYY` (e.g. `02 Mar 2026`), money `1,234.56`,
+  quantities `2.5`, units displayed as `pcs` / `pair` / `set` / `m`.
+- **Content**: 50 English plumbing/heating articles (with `Ø`, `°`, `×`,
+  quotes), English notes and English injection templates.
+- **Unchanged**: company names, addresses, VAT IDs, IBANs, article codes,
+  document numbers, `expected` values (canonical dates ISO, point decimals,
+  canonical units `Stück`/`m`/`Paar`/`Set`, `currency: EUR`, `vat_rate: 0.19`).
+  The model maps `pcs` → `Stück`, `pair` → `Paar`, `set` → `Set` (prompt v3).
+- OCR still uses `deu+eng` by default (`INTAKE_OCR_LANGS`): English documents
+  contain German proper names/addresses (`Muster Sanitärtechnik GmbH`,
+  `Beispielstraße`), and the mixed language list reads both.

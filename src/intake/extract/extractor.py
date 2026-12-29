@@ -21,7 +21,7 @@ from intake.extract.validators import ValidationOutcome, validate_extraction
 from intake.llm.cache import ChatCache, request_key
 from intake.llm.client import ChatResult
 
-PROMPT_PATH_DEFAULT = paths.PROMPTS_DIR / "extract.v2.md"
+PROMPT_PATH_DEFAULT = paths.PROMPTS_DIR / "extract.v3.md"
 SYSTEM_PROMPT = (
     "You are a precise data-extraction engine. Output only one JSON object and no other text."
 )

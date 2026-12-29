@@ -96,11 +96,14 @@ def run_extract(
     return extract_document(runner, **params), runner, guard
 
 
-def test_load_prompt_defaults_to_v2() -> None:
+def test_load_prompt_defaults_to_v3() -> None:
     prompt = load_prompt()
-    assert prompt.version == "v2"
-    assert prompt.path.name == "extract.v2.md"
-    assert (prompt.path.parent / "extract.v1.md").is_file()  # v1 kept immutable
+    assert prompt.version == "v3"
+    assert prompt.path.name == "extract.v3.md"
+    # v1/v2 stay immutable alongside the current prompt
+    assert (prompt.path.parent / "extract.v1.md").is_file()
+    assert (prompt.path.parent / "extract.v2.md").is_file()
+    assert "English" in prompt.template and "Rechnung" in prompt.template
     assert len(prompt.sha256) == 64
     assert prompt.sha256 == hashlib.sha256(prompt.path.read_bytes()).hexdigest()
     assert "{{document_text}}" in prompt.template
@@ -154,7 +157,7 @@ def test_valid_first_call(dev_dataset: dict) -> None:
     trace = result.trace
     assert list(trace) == list(TRACE_FIELDS)
     assert trace["doc_id"] == row["id"]
-    assert trace["prompt_version"] == "v2"
+    assert trace["prompt_version"] == "v3"
     assert len(trace["prompt_sha256"]) == 64
     assert trace["model"] == "test-model"
     assert trace["ocr_engine"] == "tesseract"

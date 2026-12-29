@@ -33,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     generate.add_argument("--seed", type=int, default=42)
     generate.add_argument("--split", choices=["dev", "heldout"], default="dev")
     generate.add_argument(
+        "--lang", choices=["de", "en"], default="de", help="Document language of the dev dataset (default de)."
+    )
+    generate.add_argument(
         "--out",
         type=Path,
         default=None,
@@ -44,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     ocr.add_argument("--measure", action="store_true", help="Compute CER vs reference_text (dev splits).")
     ocr.add_argument("--force", action="store_true", help="Ignore the OCR cache and recompute.")
     ocr.add_argument("--heldout-dir", type=Path, default=None, help="Held-out directory (for --split heldout).")
+    ocr.add_argument("--lang", choices=["de", "en"], default="de", help="Dev dataset language (default de).")
 
     extract = sub.add_parser(
         "extract", help="Run the validated LLM extraction on one doc or a whole split."
@@ -51,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument("--doc-id", default=None, help="Document id, e.g. eval-inv-001.")
     extract.add_argument("--split", choices=["eval", "tune", "all"], default=None)
     extract.add_argument("--no-cache", action="store_true", help="Bypass the LLM response cache.")
+    extract.add_argument("--lang", choices=["de", "en"], default="de", help="Dev dataset language (default de).")
 
     ev = sub.add_parser(
         "eval", help="Evaluate the pipeline (and optional naive baseline) against a ground-truth JSONL."
@@ -61,7 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--limit", type=int, default=None, help="First N documents only.")
     ev.add_argument("--no-cache", action="store_true", help="Bypass the LLM response cache.")
     ev.add_argument("--out", default=None, help="Report output path (default: evals/results/latest.json).")
-    ev.add_argument("--report", default=None, help="Saved report for --offline (default: evals/results/latest.json).")
+    ev.add_argument("--report", default=None, help="Saved report for --offline (default: evals/results/latest*.json).")
+    ev.add_argument("--lang", choices=["de", "en"], default="de", help="Dev dataset language (default de).")
 
     demo = sub.add_parser(
         "demo-export", help="Generate web/data/samples.json and sample images for the review UI."
@@ -79,8 +85,11 @@ def _cmd_generate(args: argparse.Namespace) -> int:
 
     if args.split == "dev":
         out_dir = (args.out or paths.REPO_ROOT).resolve()
-        summary = generate_dev(args.seed, out_dir)
+        summary = generate_dev(args.seed, out_dir, lang=args.lang)
     else:
+        if args.lang != "de":
+            print("intake generate: --lang is supported for --split dev only", file=sys.stderr)
+            return 2
         out_dir = (args.out or HELDOUT_DIR_DEFAULT).resolve()
         summary = generate_heldout(args.seed, out_dir)
     print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
@@ -91,7 +100,9 @@ def _cmd_ocr(args: argparse.Namespace) -> int:
     from intake.ocr.measure import cmd_ocr
 
     try:
-        return cmd_ocr(args.split, measure=args.measure, force=args.force, heldout_dir=args.heldout_dir)
+        return cmd_ocr(
+            args.split, measure=args.measure, force=args.force, heldout_dir=args.heldout_dir, lang=args.lang
+        )
     except FileNotFoundError as exc:
         print(f"intake ocr: {exc}", file=sys.stderr)
         return 1
@@ -103,7 +114,7 @@ def _cmd_ocr(args: argparse.Namespace) -> int:
 def _cmd_extract(args: argparse.Namespace) -> int:
     from intake.extract.run_cli import cmd_extract
 
-    return cmd_extract(args.doc_id, args.split, no_cache=args.no_cache)
+    return cmd_extract(args.doc_id, args.split, no_cache=args.no_cache, lang=args.lang)
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
@@ -117,6 +128,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         no_cache=args.no_cache,
         out=args.out,
         report=args.report,
+        lang=args.lang,
     )
 
 

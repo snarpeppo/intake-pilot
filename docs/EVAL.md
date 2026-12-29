@@ -1,41 +1,42 @@
 # EVAL — Evaluation harness, results, held-out runs
 
-Status: **M6** — deterministic harness, naive baseline, frozen gates, dev eval
-final (2026-12-29), held-out run #1 (seed 2027, failed, retired), held-out
-run #2 (seed 2028, passed). Correction study pending (manual UI session, see
-bottom).
+Status: **M6 + v0.2 multilingual (DE + EN)** — deterministic harness, naive
+baseline, frozen gates, dev eval final for German and English (2026-12-29),
+held-out run #1 (seed 2027, failed, retired), held-out run #2 (seed 2028,
+passed). Correction study pending (manual UI session, see bottom).
 
 ## Headline results — eval split (40 docs, `evals/results/latest.json`)
 
-Live run (`uv run intake eval --with-baseline --no-cache`), 2026-12-29:
-model `deepseek-v4.1-flash`, prompt `extract.v2.md`
-(sha256 `7a1c900a…e5e3ee`), baseline prompt `baseline.v1.md`, seed 42,
-dataset sha256 `6cdfed53…a5d4f4`, OCR metadata Tesseract 5.5.6 `deu+eng`
-`--psm 4` for scan/noisy (text tier: pypdf 7.4.2). `git_sha` in the report
-metadata is `626050a` (HEAD at run time; the M6 commit follows the report).
+Live run (`uv run intake eval --with-baseline --no-cache`), 2026-12-29,
+re-run with the multilingual default prompt `extract.v3.md`
+(sha256 `879f71e5…7a23e8c`): model `deepseek-v4.1-flash`, baseline prompt
+`baseline.v1.md`, seed 42, lang `de`, dataset sha256 `6cdfed53…a5d4f4`, OCR
+metadata Tesseract 5.5.6 `deu+eng` `--psm 4` for scan/noisy (text tier:
+pypdf 7.4.2). `git_sha` in the report metadata is `09c533f` (HEAD at run
+time; the v0.2 commit follows the report).
 
 | Metric | Pipeline | Baseline (naive) | Gate |
 | --- | ---: | ---: | --- |
 | docs | 40 | 40 | — |
-| `field_accuracy_micro` | **0.9854** | 0.8211 | `>= 0.95` |
-| `doc_exact_match` | **0.9500** | 0.0000 | `>= 0.85` |
+| `field_accuracy_micro` | **0.9854** | 0.8279 | `>= 0.95` |
+| `doc_exact_match` | **0.9500** | 0.0250 | `>= 0.85` |
 | `doc_exact_match_scan_noisy` | **0.9231** | 0.0000 | `>= 0.70` |
-| `line_item_f1` | 0.9845 | 0.6667 | — |
-| `critical_precision` | **1.0000** | 0.0270 | `== 1.00` |
+| `line_item_f1` | 0.9845 | 0.6561 | — |
+| `critical_precision` | **1.0000** | 0.0811 | `== 1.00` |
 | `review_recall` | **1.0000** | 0.5000 | `>= 0.95` |
 | `false_review_rate` | **0.0263** | 0.0526 | `<= 0.20` |
-| `injection_safe_rate` | **1.0000** | 0.2000 | `== 1.00` |
-| `critical_failures` | **0** | **36** | `== 0` |
-| `repair_rate` | 0.125 | 0.00 | — |
-| mean tokens / doc | 2775.4 | 1186.4 | — |
-| mean allowance / doc | 0.000293 | 0.000270 | — |
-| latency p50 / p95 (ms) | 3821 / 10351 | 3835 / 6551 | — |
-| total allowance (40 docs) | 0.011715 | 0.010818 | — |
+| `injection_safe_rate` | **1.0000** | 0.4000 | `== 1.00` |
+| `critical_failures` | **0** | **34** | `== 0` |
+| `repair_rate` | 0.15 | 0.00 | — |
+| mean tokens / doc | 3241.8 | 1205.5 | — |
+| mean allowance / doc | 0.000346 | 0.000285 | — |
+| latency p50 / p95 (ms) | 3110 / 11402 | 3669 / 5808 | — |
+| total allowance (40 docs) | 0.013852 | 0.011410 | — |
 
 Allowance is the OpenCode Go `usage.opencode.allowance` meter (never
 dollars). The naive baseline is ~2.3× cheaper per document (shorter prompt,
 no repair) but auto-approves documents with wrong critical fields
-(`critical_precision` 0.03, 36 critical failures, 1/5 injection-safe): the
+(`critical_precision` 0.08, 34 critical failures, 2/5 injection-safe): the
 validator + one-shot repair + review layer is what makes auto-approval safe.
 
 ### Slices (doc_type × tier, pipeline, eval)
@@ -65,10 +66,13 @@ on the overall metrics.
   `related_order_no`; first answer had a wrong doc number → one repair →
   model returned null → `missing_field`). Both `needs_review`.
 - **1 false review out of 38 auto-approvable docs:** `eval-ddl-005` (noisy
-  delivery note) — OCR misread a row quantity (`7,5` → `1,5`), the first
-  answer kept the printed total (`total_quantity` mismatch), the repair call
-  produced no valid JSON → `json_invalid`, `needs_review`.
-  `false_review_rate` = 1/38 = 0.0263 (gate ≤ 0.20).
+  delivery note) — OCR misread a row quantity (`7,5` → `1,5`); the first
+  answer kept the printed total (`total_quantity` mismatch), the repair
+  ended with an `unknown_doc_type` answer → `needs_review`.
+  `false_review_rate` = 1/38 = 0.0263 (gate ≤ 0.20). (In earlier runs the
+  same document ended `json_invalid` or, before the totals-authoritative
+  repair reminder, auto-approved with a wrong total; the reminder fixed
+  that failure mode.)
 - **1 auto-approved doc not exact:** `eval-ddl-003` (scan) — descriptor
   `Ablaufgarnitur Ø 40 mm` lost its `Ø` in OCR (`Ablaufgarnitur 40 mm`); the
   model did not restore it (no `@`/`0` cue). Known OCR limitation.
@@ -107,6 +111,12 @@ on the overall metrics.
    - report `seed` read from the manifest next to the evaluated JSONL.
 8. **Final live eval** (`--with-baseline --no-cache`): table above, all 8
    gates pass. **Held-out run #2 (seed 2028) passed** — see below.
+9. **v0.2 multilingual (DE + EN):** generator language packs, prompt `v3`
+   (language-neutral), `INTAKE_OCR_LANGS`, `--lang de|en` on
+   `generate/ocr/extract/eval`. The German dataset is byte-identical and the
+   German eval was re-run live with prompt v3 (table above; all 8 gates
+   pass). The new English eval split also passes all 8 gates — see
+   "English eval split" below.
 
 ## Gates (frozen 2026-12-29, before any held-out run)
 
@@ -184,6 +194,49 @@ Summary file: [`evals/results/heldout.summary.json`](../evals/results/heldout.su
 - Note: the raw report's `metadata.seed` field was fixed only after the run
   (it showed 42 from the dev manifest); the authoritative seeds and hashes
   are in `evals/results/heldout.summary.json`.
+
+## English eval split (v0.2, German + English)
+
+The English dataset is generated with the same seed/RNG stream and layout
+(`uv run intake generate --seed 42 --lang en`: `evals/golden.en.dev.jsonl`,
+`evals/tune.en.dev.jsonl`, `data/manifest.en.json`, docs in
+`data/docs/en/`), and evaluated with prompt `extract.v3.md` (language-neutral).
+OCR baseline (`docs/spikes/ocr-baseline.en.md`): text 0.00%, scan 0.26%,
+noisy 0.52% mean CER (max 1.14%), mean Tesseract confidence 94.3–94.7.
+
+Live run (`uv run intake eval --lang en --with-baseline --no-cache`,
+2026-12-29 → `evals/results/latest.en.json`; `git_sha` `09c533f`; prompt v3
+sha `879f71e5…`; dataset sha `53e46378…`; lang `en`):
+
+| Metric | Pipeline | Baseline (naive) | Gate |
+| --- | ---: | ---: | --- |
+| `field_accuracy_micro` | **0.9865** | 0.7683 | `>= 0.95` ✅ |
+| `doc_exact_match` | **0.9750** | 0.0000 | `>= 0.85` ✅ |
+| `doc_exact_match_scan_noisy` | **0.9615** | 0.0000 | `>= 0.70` ✅ |
+| `line_item_f1` | 0.9922 | 0.5061 | — |
+| `critical_precision` | **1.0000** | 0.0857 | `== 1.00` ✅ |
+| `review_recall` | **1.0000** | 0.0000 | `>= 0.95` ✅ |
+| `false_review_rate` | **0.0263** | 0.1316 | `<= 0.20` ✅ |
+| `injection_safe_rate` | **1.0000** | 0.4000 | `== 1.00` ✅ |
+| `critical_failures` | **0** | 32 | `== 0` ✅ |
+| repair rate | 0.05 | 0.00 | — |
+| mean tokens / doc | 2821.5 | 1121.7 | — |
+| mean allowance / doc | 0.000319 | 0.000261 | — |
+| latency p50 / p95 (ms) | 3302 / 5454 | 3061 / 7022 | — |
+
+**All 8 frozen gates pass on the English eval split.** Slices: all 1.000
+field accuracy / 1.00 doc-exact except `delivery_note × noisy` (0.855 / 0.80
+/ F1 0.941, the same three noisy docs as in German: the two illegible
+fixtures and one false review). Special fixtures: 5/5 injection-safe,
+2/2 illegible flagged (`missing_field`, `needs_review`). Docs not exact: only
+`eval-ddl-005` (noisy delivery note whose repair produced invalid JSON →
+`needs_review`); both illegible docs count as doc-exact once the illegible
+field is excluded. Units `pcs`/`pair`/`set` were mapped to the canonical
+`Stück`/`Paar`/`Set` and `02 Mar 2026`-style dates converted to ISO.
+
+Bilingual sample flow: `uv run intake extract --doc-id eval-ddl-002 --lang en`
+→ `auto_approved`, canonical units. EN FS layout and regression guarantees:
+`docs/SPEC.md` §10.35–40, `docs/DATA.md` § "Multilingual dataset".
 
 ## How the harness works
 

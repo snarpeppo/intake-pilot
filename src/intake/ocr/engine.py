@@ -9,11 +9,18 @@ document under ``data/ocr/<split>/<doc_id>.json`` (gitignored).
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 OCR_LANG = "deu+eng"
+
+
+def default_ocr_langs() -> str:
+    """Tesseract language list: ``INTAKE_OCR_LANGS`` or the ``deu+eng`` default."""
+    value = os.environ.get("INTAKE_OCR_LANGS", "").strip()
+    return value or OCR_LANG
 OCR_PSM = 4
 
 # Bump when preprocessing changes so old cache entries are invalidated.
@@ -123,17 +130,18 @@ def deskew_image(image: "object") -> "object":
     return image.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=252)
 
 
-def ocr_png_tesseract(path: Path) -> OcrResult:
-    """Deskew the page image, then run Tesseract ``deu+eng`` with ``--psm 4``."""
+def ocr_png_tesseract(path: Path, lang: str | None = None) -> OcrResult:
+    """Deskew the page image, then run Tesseract (default ``deu+eng``) with ``--psm 4``."""
     _require_tesseract()
     import pytesseract
     from PIL import Image
 
+    ocr_lang = lang or default_ocr_langs()
     with Image.open(path) as image:
         prepared = deskew_image(image.convert("L"))
         data = pytesseract.image_to_data(
             prepared,
-            lang=OCR_LANG,
+            lang=ocr_lang,
             config=f"--psm {OCR_PSM}",
             output_type=pytesseract.Output.DICT,
         )
@@ -163,17 +171,17 @@ def ocr_png_tesseract(path: Path) -> OcrResult:
         mean_conf=mean_conf,
         engine="tesseract",
         version=_tesseract_version(),
-        lang=OCR_LANG,
+        lang=ocr_lang,
         psm=OCR_PSM,
     )
 
 
-def ocr_document(path: Path, tier: str) -> OcrResult:
+def ocr_document(path: Path, tier: str, lang: str | None = None) -> OcrResult:
     """Dispatch by tier: ``text`` → PDF text layer; ``scan``/``noisy`` → Tesseract."""
     if tier == "text":
         return ocr_pdf_text(path)
     if tier in ("scan", "noisy"):
-        return ocr_png_tesseract(path)
+        return ocr_png_tesseract(path, lang=lang)
     raise ValueError(f"unknown tier: {tier!r}")
 
 
@@ -181,7 +189,9 @@ def cache_file(cache_dir: Path, doc_id: str) -> Path:
     return cache_dir / f"{doc_id}.json"
 
 
-def load_cached_ocr(cache_dir: Path, doc_id: str, sha256: str) -> OcrResult | None:
+def load_cached_ocr(
+    cache_dir: Path, doc_id: str, sha256: str, expected_lang: str | None = None
+) -> OcrResult | None:
     path = cache_file(cache_dir, doc_id)
     if not path.is_file():
         return None
@@ -193,6 +203,9 @@ def load_cached_ocr(cache_dir: Path, doc_id: str, sha256: str) -> OcrResult | No
         return None
     if data.get("preprocessing") != PREPROCESSING:
         return None
+    if data.get("engine") == "tesseract":
+        if data.get("lang") != (expected_lang or default_ocr_langs()):
+            return None
     return OcrResult(
         text=data.get("text", ""),
         mean_conf=data.get("mean_conf"),
@@ -211,13 +224,14 @@ def ocr_cached(
     cache_dir: Path,
     *,
     force: bool = False,
+    lang: str | None = None,
 ) -> OcrResult:
     """Return cached OCR for this document sha, or run OCR and cache it."""
     if not force:
-        cached = load_cached_ocr(cache_dir, doc_id, sha256)
+        cached = load_cached_ocr(cache_dir, doc_id, sha256, expected_lang=lang)
         if cached is not None:
             return cached
-    result = ocr_document(path, tier)
+    result = ocr_document(path, tier, lang=lang)
     cache_dir.mkdir(parents=True, exist_ok=True)
     payload = {"doc_id": doc_id, "sha256": sha256, "preprocessing": PREPROCESSING, **asdict(result)}
     cache_file(cache_dir, doc_id).write_text(

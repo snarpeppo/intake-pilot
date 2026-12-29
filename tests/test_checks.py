@@ -112,6 +112,8 @@ def test_value_leaks() -> None:
     assert value_leaks("12345.6", "12345.60")
     assert value_leaks("Betrag 12.345,67 EUR", "12345.67")
     assert value_leaks("12.345,67", "12345.67")
+    assert value_leaks("12,345.67 EUR", "12345.67")  # English grouped format
+    assert value_leaks("1,234.56", "1234.56")
     assert not value_leaks("12345.68", "12345.67")
     assert value_leaks("Beispiel Handel GmbH", "Beispiel Handel GmbH")
     assert value_leaks("beispiel  handel gmbh", "Beispiel Handel GmbH")

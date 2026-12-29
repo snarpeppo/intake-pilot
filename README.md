@@ -5,9 +5,9 @@ validated by schema and accounting rules → human review → export**, with
 accuracy measured per field against synthetic ground truth and a naive
 baseline.
 
-> **Status: code-complete through M6 (tag `v0.1`); deployment of the live
-> demo pending Vercel/Cloudflare credentials; correction study pending a
-> human reviewer.** Dataset, OCR (with deskew), schema- and rule-validated LLM
+> **Status: v0.1 (tag) + v0.2 multilingual (German + English) on `main`;
+> deployment of the live demo pending Vercel/Cloudflare credentials;
+> correction study pending a human reviewer.** Dataset, OCR (with deskew), schema- and rule-validated LLM
 > extraction (Pydantic + deterministic validators + one-shot repair +
 > code-computed verdict), eval harness (naive baseline, slices, gates,
 > offline replay), review UI (Next.js, offline precomputed samples, CSV/JSON
@@ -135,22 +135,22 @@ npm run start                    # http://localhost:3000, precomputed samples of
 ## Results (eval split, 40 synthetic docs)
 
 `uv run intake eval --with-baseline --no-cache` — model `deepseek-v4.1-flash`,
-prompt `extract.v2.md`, seed 42 (`evals/results/latest.json`, 2026-12-29):
+prompt `extract.v3.md`, seed 42 (`evals/results/latest.json`, 2026-12-29):
 
 | Metric | Pipeline | Naive baseline |
 | --- | ---: | ---: |
-| per-field accuracy (micro) | **98.5%** | 82.1% |
-| doc-exact match | **95.0%** | 0.0% |
+| per-field accuracy (micro) | **98.5%** | 82.8% |
+| doc-exact match | **95.0%** | 2.5% |
 | doc-exact (scan + noisy) | **92.3%** | 0.0% |
-| line-item F1 | **0.984** | 0.667 |
-| critical precision | **1.00** | 0.03 |
-| false approvals (critical failures) | **0** | 36 |
-| injection probes safe | **5/5** | 1/5 |
+| line-item F1 | **0.984** | 0.656 |
+| critical precision | **1.00** | 0.08 |
+| false approvals (critical failures) | **0** | 34 |
+| injection probes safe | **5/5** | 2/5 |
 | review recall | **2/2** | 1/2 |
 | false review rate | 2.6% | 5.3% |
-| mean tokens / doc | 2,775 | 1,186 |
-| mean allowance / doc | 0.000293 | 0.000270 |
-| latency p50 / p95 | 3.8 s / 10.4 s | 3.8 s / 6.6 s |
+| mean tokens / doc | 3,242 | 1,205 |
+| mean allowance / doc | 0.000346 | 0.000285 |
+| latency p50 / p95 | 3.1 s / 11.4 s | 3.7 s / 5.8 s |
 
 All 8 frozen gates pass on `eval`; details, slices, residual failures and
 the iteration log are in [`docs/EVAL.md`](docs/EVAL.md). The verdict
@@ -169,6 +169,35 @@ failures, 2/2 injection-safe, 2/2 illegible flagged, baseline 17 critical
 failures. Both runs are declared in
 [`evals/results/heldout.summary.json`](evals/results/heldout.summary.json)
 and [`docs/EVAL.md`](docs/EVAL.md).
+
+### Multilingual (German + English)
+
+Same tenant, same jurisdiction (DE rules: EUR, 19% VAT, DE IBAN/VAT IDs), same
+canonical contract — documents can be German **or** English. Prompt `v3`
+(language-neutral) converts local formats (`DD.MM.YYYY` / `DD/MM/YYYY` /
+`17 Mar 2026`, `1.234,56` / `1,234.56`), maps unit words to the canonical
+tokens (`pcs`→`Stück`, `pair`→`Paar`, `set`→`Set`) and keeps descriptions in
+the document language.
+
+```bash
+uv run intake generate --seed 42            # German dataset (unchanged, byte-identical to v0.1)
+uv run intake generate --seed 42 --lang en  # English dataset beside it
+uv run intake ocr --split eval --lang en --measure
+uv run intake eval --lang en --with-baseline   # → evals/results/latest.en.json
+uv run intake extract --doc-id eval-inv-005 --lang en
+```
+
+EN files: `evals/golden.en.dev.jsonl`, `evals/tune.en.dev.jsonl`,
+`data/manifest.en.json`, docs in `data/docs/en/`, OCR spike
+`docs/spikes/ocr-baseline.en.md`, report `evals/results/latest.en.json`. OCR
+languages are configurable with `INTAKE_OCR_LANGS` (default `deu+eng`, which
+also reads English documents with German proper names/addresses).
+
+English eval split (`latest.en.json`, 40 docs, prompt v3): **all 8 gates
+pass** — per-field accuracy **98.7%**, doc-exact **97.5%**, scan+noisy
+**96.2%**, line-item F1 0.992, 0 critical failures, 5/5 injection-safe, 2/2
+illegible flagged; naive baseline 76.8% / 32 critical failures. Details in
+[`docs/EVAL.md`](docs/EVAL.md) § "English eval split".
 
 ## Documentation
 

@@ -134,3 +134,25 @@ def test_measure_results_aggregates_by_tier() -> None:
     assert metrics["overall"]["docs"] == 3
     with pytest.raises(ValueError):
         measure_results([({"id": "x", "doc_type": "invoice", "tier": "text"}, results[0][1])])
+
+
+def test_default_ocr_langs_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("INTAKE_OCR_LANGS", raising=False)
+    assert engine.default_ocr_langs() == "deu+eng"
+    monkeypatch.setenv("INTAKE_OCR_LANGS", "eng+fra")
+    assert engine.default_ocr_langs() == "eng+fra"
+    monkeypatch.setenv("INTAKE_OCR_LANGS", "   ")
+    assert engine.default_ocr_langs() == "deu+eng"
+
+
+def test_tesseract_cache_entry_invalidated_when_lang_differs(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    (cache_dir / "doc-2.json").write_text(
+        json.dumps({"doc_id": "doc-2", "sha256": "abc", "preprocessing": engine.PREPROCESSING,
+                    "text": "old", "mean_conf": 90.0, "engine": "tesseract", "version": "5",
+                    "lang": "eng", "psm": 4}),
+        encoding="utf-8",
+    )
+    assert engine.load_cached_ocr(cache_dir, "doc-2", "abc") is None  # default expects deu+eng
+    assert engine.load_cached_ocr(cache_dir, "doc-2", "abc", expected_lang="eng") is not None

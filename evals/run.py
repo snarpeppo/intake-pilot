@@ -89,9 +89,9 @@ def _git_sha() -> str:
     return sha if completed.returncode == 0 and sha else "unknown"
 
 
-def _load_reference_texts() -> dict[str, str]:
+def _load_reference_texts(lang: str = "de") -> dict[str, str]:
     """Dev manifest reference_text keyed by doc id (empty when unavailable)."""
-    candidates = [paths.MANIFEST_PATH, HELDOUT_DIR_DEFAULT / "manifest.json"]
+    candidates = [paths.dev_paths(lang)["manifest"], HELDOUT_DIR_DEFAULT / "manifest.json"]
     refs: dict[str, str] = {}
     for candidate in candidates:
         if not candidate.is_file():
@@ -106,11 +106,11 @@ def _load_reference_texts() -> dict[str, str]:
     return refs
 
 
-def _load_manifest_seed(jsonl_path: Path | None = None) -> int | None:
+def _load_manifest_seed(jsonl_path: Path | None = None, lang: str = "de") -> int | None:
     candidates: list[Path] = []
     if jsonl_path is not None:
         candidates.append(jsonl_path.parent / "manifest.json")
-    candidates += [paths.MANIFEST_PATH, HELDOUT_DIR_DEFAULT / "manifest.json"]
+    candidates += [paths.dev_paths(lang)["manifest"], paths.MANIFEST_PATH, HELDOUT_DIR_DEFAULT / "manifest.json"]
     for candidate in candidates:
         if candidate.is_file():
             try:
@@ -122,11 +122,15 @@ def _load_manifest_seed(jsonl_path: Path | None = None) -> int | None:
 
 def _ocr_cache_dir(doc_path: Path, split: str) -> Path:
     try:
-        doc_path.resolve().relative_to(paths.DATA_DIR.resolve())
-        return paths.DATA_DIR / "ocr" / split
+        rel = doc_path.resolve().relative_to(paths.DATA_DIR.resolve())
     except ValueError:
         base = doc_path.resolve().parent.parent
         return base / "ocr" / split
+    # data/docs/<file>            → data/ocr/<split>
+    # data/docs/<lang>/<file>     → data/ocr/<lang>/<split>
+    if len(rel.parts) >= 3 and rel.parts[0] == "docs" and rel.parts[1] in paths.SUPPORTED_LANGS:
+        return paths.DATA_DIR / "ocr" / rel.parts[1] / split
+    return paths.DATA_DIR / "ocr" / split
 
 
 def _display_path(path: Path) -> str:
@@ -194,6 +198,7 @@ def _build_report(
     baseline_prompt: tuple[str, str] | None,
     limit: int | None,
     with_baseline: bool,
+    lang: str = "de",
 ) -> dict[str, Any]:
     prompt = load_prompt()
     pipeline_metrics = compute_metrics(pipeline_rows)
@@ -211,10 +216,11 @@ def _build_report(
     metadata: dict[str, Any] = {
         "date": _dt.date.today().isoformat(),
         "git_sha": _git_sha(),
+        "lang": lang,
         "model": settings.intake_model,
         "prompt_version": prompt.version,
         "prompt_sha256": prompt.sha256,
-        "seed": _load_manifest_seed(jsonl_path),
+        "seed": _load_manifest_seed(jsonl_path, lang),
         "dataset_sha256": _sha256_file(jsonl_path),
         "ocr": ocr_meta,
         "gates": {name: f"{rule['op']} {rule['threshold']}" for name, rule in GATES.items()},
@@ -240,8 +246,9 @@ def run_eval(
     limit: int | None = None,
     no_cache: bool = False,
     out: str | None = None,
+    lang: str = "de",
 ) -> int:
-    jsonl_path = Path(file).resolve() if file else paths.GOLDEN_DEV_PATH
+    jsonl_path = Path(file).resolve() if file else paths.dev_paths(lang)["golden"]
     if not jsonl_path.is_file():
         raise FileNotFoundError(f"dataset file not found: {jsonl_path}")
     rows = [
@@ -253,7 +260,7 @@ def run_eval(
         rows = rows[:limit]
     if not rows:
         raise ValueError(f"no rows in {jsonl_path}")
-    references = _load_reference_texts()
+    references = _load_reference_texts(lang)
     settings = Settings()
     client, runner = _build_runner(settings, use_cache=not no_cache)
     baseline_prompt = load_baseline_prompt()[:2] if with_baseline else None
@@ -334,8 +341,9 @@ def run_eval(
         baseline_prompt=baseline_prompt,
         limit=limit,
         with_baseline=with_baseline,
+        lang=lang,
     )
-    out_path = Path(out).resolve() if out else paths.LATEST_RESULT_PATH
+    out_path = Path(out).resolve() if out else paths.dev_paths(lang)["latest"]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _print_summary(report)
@@ -367,8 +375,8 @@ def recompute_report(report: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
-def offline_eval(*, report: str | None = None, out: str | None = None) -> int:
-    report_path = Path(report).resolve() if report else paths.LATEST_RESULT_PATH
+def offline_eval(*, report: str | None = None, out: str | None = None, lang: str = "de") -> int:
+    report_path = Path(report).resolve() if report else paths.dev_paths(lang)["latest"]
     if not report_path.is_file():
         raise FileNotFoundError(
             f"report not found at {report_path}; run `uv run intake eval` first"
@@ -395,12 +403,18 @@ def cmd_eval(
     no_cache: bool = False,
     out: str | None = None,
     report: str | None = None,
+    lang: str = "de",
 ) -> int:
     try:
         if offline:
-            return offline_eval(report=report or out, out=out if report else None)
+            return offline_eval(report=report or out, out=out if report else None, lang=lang)
         return run_eval(
-            file=file, with_baseline=with_baseline, limit=limit, no_cache=no_cache, out=out
+            file=file,
+            with_baseline=with_baseline,
+            limit=limit,
+            no_cache=no_cache,
+            out=out,
+            lang=lang,
         )
     except FileNotFoundError as exc:
         print(f"intake eval: {exc}", file=sys.stderr)
