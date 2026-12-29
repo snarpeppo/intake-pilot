@@ -15,14 +15,20 @@ build/
 .coverage
 htmlcov/
 
-# Generated data and eval caches (rebuilt deterministically)
-data/
+# Generated data and eval caches (rebuilt deterministically). Root-only:
+# web/data/samples.json is tracked demo data.
+/data/
 evals/results/cache/
 
 # Web (M4+)
 web/node_modules/
 web/.next/
 web/out/
+
+# Cloudflare Worker (M5)
+worker/node_modules/
+worker/dist/
+worker/.wrangler/
 
 # OS / editor
 .DS_Store
