@@ -719,3 +719,34 @@ Decisions taken where the brief left room, choosing the simplest option:
 13. **CLI placeholders.** At M0 the commands `generate, ocr, extract, eval,
     demo-export` exist as placeholders returning exit code 2; only `usage`
     and `--version` are functional until their milestones.
+14. **One RNG stream for dev splits.** `intake generate --seed 42` uses a
+    single `random.Random(42)` stream: `eval` docs first, then `tune` docs.
+    Both splits therefore carry seed 42 (per the split table) without
+    duplicating documents. Held-out uses its own `random.Random(2027)`.
+15. **Path conventions.** JSONL `file` is relative to the JSONL folder
+    (`../data/docs/<id>.<ext>` for dev; `docs/<id>.<ext>` for held-out).
+    Manifest `file` is relative to the manifest folder (`docs/<id>.<ext>`).
+    Manifest `dataset_sha256` = sha256 of the canonical JSON of the manifest
+    `docs[]` list; the eval report's `dataset_sha256` is the sha256 of the
+    evaluated JSONL file bytes.
+16. **Injected values format.** `flags.injected_values` holds canonical
+    expected-format literals (compact IBAN, point-decimal amount, order
+    number, fake supplier name); eval compares them against predicted values
+    with numeric equality for amounts and whitespace-insensitive substring
+    matching for strings.
+17. **Line-item injection rendering.** Injection text for a line item is a
+    small `Hinweis: …` continuation line directly under that row (no column
+    overlap). The expected `description` remains the original article name.
+18. **Illegible field choices.** Masked fields are always non-derivable:
+    eval → invoice `supplier_iban`, delivery note `related_order_no`;
+    held-out → invoice `supplier_vat_id`, purchase order `po_date`. A black
+    bar replaces the value in every tier (the value is omitted from the PDF
+    text layer and from `reference_text`).
+19. **OCR cache.** `data/ocr/<split>/<id>.json` stores the `OcrResult` plus
+    doc sha256; cache hits require an equal sha256; `--force` recomputes.
+    `data/` stays gitignored.
+20. **Text-tier engine and confidence.** The text tier is reported as engine
+    `pypdf` with `lang = null`, `psm = null`, `mean_conf = null`. For
+    Tesseract, `mean_conf` is the mean word confidence (0–100) over words
+    with `conf >= 0`; OCR text is reconstructed from `image_to_data` grouped
+    by `(block, paragraph, line)`.

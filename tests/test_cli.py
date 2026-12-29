@@ -33,8 +33,6 @@ def test_no_command_prints_help_and_returns_2(capsys: pytest.CaptureFixture[str]
 @pytest.mark.parametrize(
     ("command", "milestone"),
     [
-        ("generate", "M1"),
-        ("ocr", "M1"),
         ("extract", "M2"),
         ("eval", "M3"),
         ("demo-export", "M4"),
@@ -47,6 +45,28 @@ def test_planned_commands_are_placeholders(
     err = capsys.readouterr().err
     assert "not implemented" in err
     assert milestone in err
+
+
+def test_generate_heldout_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / "heldout"
+    assert cli.main(["generate", "--seed", "2027", "--split", "heldout", "--out", str(out)]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["split"] == "heldout"
+    assert summary["total_docs"] == 20
+    assert (out / "golden.heldout.jsonl").is_file()
+    assert (out / "manifest.json").is_file()
+    assert len(list((out / "docs").iterdir())) == 20
+
+
+def test_ocr_without_dataset_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from intake import paths
+
+    missing_manifest = tmp_path / "data" / "manifest.json"
+    monkeypatch.setattr(paths, "MANIFEST_PATH", missing_manifest)
+    assert cli.main(["ocr", "--split", "eval"]) == 1
+    assert "run `intake generate" in capsys.readouterr().err
 
 
 def test_usage_without_key_fails_cleanly(

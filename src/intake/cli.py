@@ -1,10 +1,10 @@
 """Command-line entry point: ``intake``.
 
-Planned commands (see docs/SPEC.md):
-    generate | ocr | extract | eval | demo-export | usage
-
-At M0 only ``usage`` and ``--version`` are functional; the remaining commands
-are registered as placeholders so the CLI surface is visible.
+Commands:
+    generate | ocr | usage        implemented (M0/M1)
+    extract                       planned for M2
+    eval                          planned for M3
+    demo-export                   planned for M4
 """
 
 from __future__ import annotations
@@ -13,17 +13,19 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from intake import __version__
+from intake import paths
 from intake.config import Settings
 
 _PLANNED = {
-    "generate": "M1",
-    "ocr": "M1",
     "extract": "M2",
     "eval": "M3",
     "demo-export": "M4",
 }
+
+HELDOUT_DIR_DEFAULT = paths.REPO_ROOT.parent / "intake-pilot-heldout"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,10 +35,53 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"intake {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    generate = sub.add_parser("generate", help="Generate the deterministic synthetic dataset.")
+    generate.add_argument("--seed", type=int, default=42)
+    generate.add_argument("--split", choices=["dev", "heldout"], default="dev")
+    generate.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output directory (default: repo root for dev, ../intake-pilot-heldout for heldout).",
+    )
+
+    ocr = sub.add_parser("ocr", help="Run OCR over a split (cached) and optionally measure CER.")
+    ocr.add_argument("--split", choices=["eval", "tune", "heldout"], default="eval")
+    ocr.add_argument("--measure", action="store_true", help="Compute CER vs reference_text (dev splits).")
+    ocr.add_argument("--force", action="store_true", help="Ignore the OCR cache and recompute.")
+    ocr.add_argument("--heldout-dir", type=Path, default=None, help="Held-out directory (for --split heldout).")
+
     sub.add_parser("usage", help="Print OpenCode Go usage meters as JSON.")
     for name, milestone in _PLANNED.items():
         sub.add_parser(name, help=f"Planned for {milestone}.")
     return parser
+
+
+def _cmd_generate(args: argparse.Namespace) -> int:
+    from intake.generate.generator import generate_dev, generate_heldout
+
+    if args.split == "dev":
+        out_dir = (args.out or paths.REPO_ROOT).resolve()
+        summary = generate_dev(args.seed, out_dir)
+    else:
+        out_dir = (args.out or HELDOUT_DIR_DEFAULT).resolve()
+        summary = generate_heldout(args.seed, out_dir)
+    print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_ocr(args: argparse.Namespace) -> int:
+    from intake.ocr.measure import cmd_ocr
+
+    try:
+        return cmd_ocr(args.split, measure=args.measure, force=args.force, heldout_dir=args.heldout_dir)
+    except FileNotFoundError as exc:
+        print(f"intake ocr: {exc}", file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
+        print(f"intake ocr: {exc}", file=sys.stderr)
+        return 1
 
 
 def _cmd_usage() -> int:
@@ -65,6 +110,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.command:
         parser.print_help()
         return 2
+    if args.command == "generate":
+        return _cmd_generate(args)
+    if args.command == "ocr":
+        return _cmd_ocr(args)
     if args.command == "usage":
         return _cmd_usage()
     milestone = _PLANNED.get(args.command, "a later milestone")
