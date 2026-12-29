@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     intake_model: str = DEFAULT_MODEL
     intake_chat_url: str = DEFAULT_CHAT_URL
     intake_usage_url: str = DEFAULT_USAGE_URL
-    intake_max_output_tokens: int = Field(default=1200, gt=0)
+    intake_max_output_tokens: int = Field(default=3000, gt=0)
     intake_request_timeout_s: float = Field(default=60.0, gt=0)
     # Tesseract languages for scan/noisy OCR (works for DE and EN documents;
     # EN docs contain German proper names/addresses, so deu+eng stays the default).

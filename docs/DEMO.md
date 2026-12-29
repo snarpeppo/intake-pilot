@@ -171,7 +171,7 @@ Success (`200`):
 - Prompt: `samples.json.prompt_template` with `{{document_text}}` replaced by
   the live sample's `ocr_text`; system prompt `samples.json.system_prompt`;
   model `deepseek-v4.1-flash` (env `INTAKE_MODEL` overrides), temperature 0,
-  `max_tokens 1200`, `x-opencode-session` UUID shared by the first call and
+  `max_tokens 3000`, `x-opencode-session` UUID shared by the first call and
   the single repair call, `User-Agent: gb-intake-pilot/0.1`.
 - Parse ladder (direct → strip fences → first outermost object), validators
   from `lib/validators.ts`, at most one repair call with the issue list —

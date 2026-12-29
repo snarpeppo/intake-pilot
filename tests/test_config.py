@@ -24,7 +24,7 @@ def test_defaults_match_spec(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.intake_model == DEFAULT_MODEL == "deepseek-v4.1-flash"
     assert s.intake_chat_url == DEFAULT_CHAT_URL == "https://opencode.ai/zen/go/v1/chat/completions"
     assert s.intake_usage_url == DEFAULT_USAGE_URL == "https://opencode.ai/zen/go/v1/usage"
-    assert s.intake_max_output_tokens == 1200
+    assert s.intake_max_output_tokens == 3000
     assert s.intake_request_timeout_s == 60
     assert s.intake_ocr_langs == "deu+eng"
     assert s.intake_max_calls_per_run == 300

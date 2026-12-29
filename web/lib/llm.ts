@@ -29,7 +29,7 @@ export const USER_AGENT = "intake-pilot-web/0.2";
 export const REQUEST_TIMEOUT_MS = 45_000;
 /** Shared end-to-end budget for the first call plus the optional repair call. */
 export const TOTAL_BUDGET_MS = 50_000;
-export const MAX_OUTPUT_TOKENS = 1200;
+export const MAX_OUTPUT_TOKENS = 3000;
 export const MAX_REPAIR_ISSUES = 20;
 
 /**

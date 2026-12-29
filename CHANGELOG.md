@@ -51,6 +51,10 @@ after an independent technical review.
 - Documentation: honest framing (end-to-end baseline, synthetic data, held-out
   run versions), quick start uses committed demo samples (`cd web && npm ci &&
   npm run dev`), version bumped to 0.2.0 across Python/web/worker.
+- Default `max_tokens` for extraction/baseline raised from 1200 to 3000
+  (Python `INTAKE_MAX_OUTPUT_TOKENS`, live route `MAX_OUTPUT_TOKENS`): the
+  reasoning model occasionally truncated its JSON at 1200 tokens, causing
+  `json_invalid` and a failed live eval rerun (disclosed in `docs/EVAL.md`).
 
 ### Fixed
 - `doc_exact` ignored `prediction.doc_type`; live route did not check the

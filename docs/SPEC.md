@@ -468,7 +468,7 @@ exposes the sorted unique codes.
 
 ### 5.3 Repair and verdict
 
-- First extraction: one chat call (`temperature=0`, `max_tokens=1200`,
+- First extraction: one chat call (`temperature=0`, `max_tokens=3000`,
   `prompts/extract.v3.md`, stable `x-opencode-session` UUID per document).
 - Repair runs only when the produced reason codes include a repairable one:
   `json_invalid`, `unknown_doc_type`, `schema_invalid`, or a semantic error
@@ -691,7 +691,7 @@ comparison, not a component ablation.
   `{"sample_id": "<one of 3 canned ids>"}`; body > 1 KB → `413`.
 - Missing/wrong `x-intake-demo-key` → `401`. `INTAKE_DEMO_ENABLED != "true"`
   → `403`. Unknown `sample_id` → `422`.
-- Uses the canned OCR text from `web/data/samples.json` (`max_tokens=1200`,
+- Uses the canned OCR text from `web/data/samples.json` (`max_tokens=3000`,
   at most 1 repair) and the TypeScript validator port
   (`web/lib/validators.ts`).
 - Deadline: 45 s per provider call and a shared 50 s total budget for the
@@ -766,7 +766,7 @@ dropped, values canonicalized) and raw passthrough for `json_invalid`,
 | `INTAKE_MODEL` | `deepseek-v4.1-flash` | Chat model id |
 | `INTAKE_CHAT_URL` | `https://opencode.ai/zen/go/v1/chat/completions` | Chat endpoint |
 | `INTAKE_USAGE_URL` | `https://opencode.ai/zen/go/v1/usage` | Usage meters |
-| `INTAKE_MAX_OUTPUT_TOKENS` | `1200` | Extraction `max_tokens` |
+| `INTAKE_MAX_OUTPUT_TOKENS` | `3000` | Extraction `max_tokens` |
 | `INTAKE_REQUEST_TIMEOUT_S` | `60` | HTTP timeout |
 | `INTAKE_OCR_LANGS` | `deu+eng` | Tesseract language list for scan/noisy OCR |
 | `INTAKE_MAX_CALLS_PER_RUN` | `300` | Spend guard (calls) |
@@ -888,7 +888,7 @@ Decisions taken where the brief left room, choosing the simplest option:
 24. **Repair call.** Messages = system + original user prompt + assistant's
     raw previous output + a user message listing up to 20 structured issues
     (`[code] field: message`) and contract reminders. Same `session_id`,
-    `temperature=0`, `max_tokens=1200`, max 1 repair. `initial`/`final`
+    `temperature=0`, `max_tokens=3000`, max 1 repair. `initial`/`final`
     reasons are recorded in the trace.
 25. **LLM response cache.** Key = sha256 of the canonical request
     (`model`, `messages` including prompt + OCR text, `max_tokens`,
@@ -1071,3 +1071,9 @@ Decisions taken where the brief left room, choosing the simplest option:
     `worker` job (typecheck + `wrangler deploy --dry-run`). Held-out runs
     remain prompt v2, German (run #1 seed 2027 failed; run #2 seed 2028
     passed 8/8 for prompt v2); no held-out run exists after prompt v3.
+51. **Output budget 3000 tokens.** `INTAKE_MAX_OUTPUT_TOKENS` and the live
+    route's `MAX_OUTPUT_TOKENS` default to 3000 (was 1200). The reasoning
+    model can spend more than 1200 completion tokens on a document; at 1200
+    some answers were truncated mid-JSON (observed `json_invalid` on noisy and
+    text docs, including an injection fixture). The cap only bounds output;
+    shorter answers cost no more than before.

@@ -251,7 +251,7 @@ describe("POST /api/extract — happy path", () => {
 
     const requestBody = JSON.parse(String(init?.body));
     expect(requestBody.model).toBe("deepseek-v4.1-flash");
-    expect(requestBody.max_tokens).toBe(1200);
+    expect(requestBody.max_tokens).toBe(3000);
     expect(requestBody.temperature).toBe(0);
     expect(Object.keys(requestBody).sort()).toEqual(
       ["max_tokens", "messages", "model", "temperature"].sort(),
@@ -409,7 +409,7 @@ describe("POST /api/extract — repair and errors", () => {
     const firstBody = JSON.parse(String(firstInit?.body));
     const secondBody = JSON.parse(String(secondInit?.body));
     expect(secondBody.model).toBe(firstBody.model);
-    expect(secondBody.max_tokens).toBe(1200);
+    expect(secondBody.max_tokens).toBe(3000);
     expect(secondBody.temperature).toBe(0);
     expect(secondBody.messages).toHaveLength(4);
     expect(secondBody.messages.map((m: { role: string }) => m.role)).toEqual([
