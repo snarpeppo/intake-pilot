@@ -1,0 +1,58 @@
+name: eval-live
+
+# Manual or tag-triggered live evaluation: real OpenCode Go calls, no schedule.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-live
+  cancel-in-progress: false
+
+jobs:
+  eval-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install Python 3.12
+        run: uv python install 3.12
+      - name: Install Tesseract (deu + eng)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng
+      - name: Sync dependencies
+        run: uv sync --locked
+      - name: Require OPENCODE_API_KEY secret
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "::error::OPENCODE_API_KEY repository secret is not set"
+            exit 1
+          fi
+      - name: Generate dev dataset (seed 42)
+        run: uv run intake generate --seed 42
+      - name: OCR eval split (40 docs, cached locally)
+        run: uv run intake ocr --split eval
+      - name: Live eval — pipeline + naive baseline, gates fail the job
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: uv run intake eval --with-baseline --no-cache --out evals/results/latest.json
+      - name: Upload report and traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-live-report
+          path: |
+            evals/results/latest.json
+            data/traces.jsonl
+          if-no-files-found: warn

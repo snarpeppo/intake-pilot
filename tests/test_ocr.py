@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -83,6 +84,31 @@ def test_ocr_cache_roundtrip(dev_dataset: dict, tmp_path: Path) -> None:
     assert engine.load_cached_ocr(cache_dir, row["id"], "other-sha") is None
     assert engine.load_cached_ocr(tmp_path / "empty", row["id"], row["sha256"]) is None
     assert first.text and manifest[row["id"]]["reference_text"]
+
+
+def test_ocr_cache_requires_current_preprocessing_tag(tmp_path: Path) -> None:
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    (cache_dir / "doc-1.json").write_text(
+        json.dumps({"doc_id": "doc-1", "sha256": "abc", "text": "old", "mean_conf": 1.0,
+                    "engine": "tesseract", "version": "5", "lang": "deu+eng", "psm": 4}),
+        encoding="utf-8",
+    )
+    assert engine.load_cached_ocr(cache_dir, "doc-1", "abc") is None
+
+
+@requires_tesseract
+def test_deskew_estimates_upright_and_rotated_pages(dev_dataset: dict) -> None:
+    from PIL import Image
+
+    row = next(r for r in dev_dataset["eval"] if r["tier"] == "scan")
+    image = Image.open(dev_dataset["out"] / "evals" / row["file"]).convert("L")
+    assert engine.estimate_skew_deg(image) == 0.0
+    rotated = image.rotate(2.5, resample=Image.Resampling.BICUBIC, fillcolor=252)
+    angle = engine.estimate_skew_deg(rotated)
+    assert -3.0 <= angle <= -2.0, angle
+    corrected = engine.deskew_image(rotated)
+    assert corrected.size == rotated.size
 
 
 def test_measure_results_aggregates_by_tier() -> None:

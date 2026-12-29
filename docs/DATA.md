@@ -164,9 +164,17 @@ or totals would let a model compute the true value and defeat the fixture).
 ## OCR cache (gitignored)
 
 `uv run intake ocr --split <split>` stores one JSON per document in
-`data/ocr/<split>/<id>.json` (`doc_id, sha256, text, mean_conf, engine,
-version, lang, psm`). The cache is invalidated when the document sha256
-changes. `--force` recomputes. Held-out OCR cache lives inside the held-out
-directory, outside the repo.
+`data/ocr/<split>/<id>.json` (`doc_id, sha256, preprocessing, text, mean_conf,
+engine, version, lang, psm`). The cache is invalidated when the document
+sha256 or the preprocessing tag (`deskew-v1`, see below) changes. `--force`
+recomputes. Held-out OCR cache lives inside the held-out directory, outside
+the repo.
+
+OCR preprocessing (added in the M3 iteration, see
+[`spikes/ocr-baseline.md`](spikes/ocr-baseline.md)): scan/noisy PNGs are
+deskewed before Tesseract (projection-profile skew estimate over ±3.5° in
+0.25° steps; rotation applied only when |angle| ≥ 0.5°). The document files
+and their sha256 are unchanged — only OCR output improves (noisy-tier mean
+CER 4.69% → 0.36%).
 
 OCR baseline numbers: [`docs/spikes/ocr-baseline.md`](spikes/ocr-baseline.md).

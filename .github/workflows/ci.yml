@@ -16,7 +16,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -32,3 +32,7 @@ jobs:
         run: uv sync --locked
       - name: Unit tests (no live network, real Tesseract)
         run: uv run pytest -m "not live"
+      - name: Generate synthetic dataset (smoke)
+        run: uv run intake generate --seed 42
+      - name: Offline eval replay (committed report, zero network)
+        run: uv run intake eval --offline

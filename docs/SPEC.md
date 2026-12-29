@@ -172,10 +172,11 @@ doc_type, tier, split, flags` + `reference_text` + `dataset_sha256`.
 ### 2.8 Tooling
 
 Pillow, reportlab, pypdf, pytesseract + Tesseract 5.x with `tessdata`
-`deu` + `eng` (`--psm 4`). Tesseract is installed locally
-(`brew install tesseract tesseract-lang`) and in CI
-(`apt-get install -y tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng`); it
-is **never** used in production.
+`deu` + `eng` (`--psm 4`). Scan/noisy PNGs are deskewed before Tesseract
+(projection-profile estimate, ±3.5°, applied when |angle| ≥ 0.5°; see §10.28).
+Tesseract is installed locally (`brew install tesseract tesseract-lang`) and
+in CI (`apt-get install -y tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng`);
+it is **never** used in production.
 
 ## 3. Output contract
 
@@ -750,3 +751,62 @@ Decisions taken where the brief left room, choosing the simplest option:
     Tesseract, `mean_conf` is the mean word confidence (0–100) over words
     with `conf >= 0`; OCR text is reconstructed from `image_to_data` grouped
     by `(block, paragraph, line)`.
+21. **Pydantic extras.** Models use `extra="ignore"`: unknown keys in the
+    model output are discarded, not a validation failure. Types, row counts,
+    `quantity > 0`, `unit` literal, non-empty `description` remain schema
+    checks (`schema_invalid`).
+22. **Fields on `needs_review`.** If the payload reaches the semantic
+    validators (schema-valid), `fields`/`line_items` keep the extracted values
+    so a reviewer can see and fix them; for `json_invalid`,
+    `unknown_doc_type`, `missing_field` and `schema_invalid` they are `{}` / `[]`.
+23. **JSON parse ladder.** (1) `json.loads` on the stripped text; (2) strip
+    markdown code fences, `json.loads` again; (3) deterministic scan for the
+    first outermost `{…}` (string/escape aware) that parses to a dict.
+24. **Repair call.** Messages = system + original user prompt + assistant's
+    raw previous output + a user message listing up to 20 structured issues
+    (`[code] field: message`) and contract reminders. Same `session_id`,
+    `temperature=0`, `max_tokens=1200`, max 1 repair. `initial`/`final`
+    reasons are recorded in the trace.
+25. **LLM response cache.** Key = sha256 of the canonical request
+    (`model`, `messages` including prompt + OCR text, `max_tokens`,
+    `temperature`). Stored in `evals/results/cache/<key>.json` (gitignored);
+    a cache hit does not consume the spend guard. `--no-cache` bypasses it.
+26. **Spend guard.** Per run: max `INTAKE_MAX_CALLS_PER_RUN` live calls and
+    `INTAKE_MAX_ALLOWANCE_PER_RUN` allowance; the guard checks before each
+    call and raises `SpendGuardExceeded` with a clear message (CLI exit 1).
+    Token/allowance totals in the trace sum all calls of that document
+    (first + repair); `allowance` is `null` if the provider never reported it.
+27. **Trace latency.** End-to-end extraction latency measured locally with
+    `perf_counter`, including retries and the repair call; write traces by
+    appending to `data/traces.jsonl` (gitignored).
+28. **OCR deskew preprocessing (`deskew-v1`).** Scan/noisy PNGs are deskewed
+    before Tesseract: projection-profile skew estimate over ±3.5° (0.25°
+    steps, downscaled binarized page, score = Σ row-dark²); rotation applied
+    only when |angle| ≥ 0.5° (bicubic, fill 252). The OCR cache stores the
+    preprocessing tag and invalidates older entries. M1 baseline without
+    deskew: noisy mean CER 4.69% (max 27.54%); with deskew 0.36% (max 0.92%).
+29. **Prompt v2 is the default extraction prompt.** `prompts/extract.v2.md`
+    (v1 kept immutable/superseded) adds OCR-artefact repair rules for
+    `description`, `supplier_name`, `buyer_name` (Ø from @/0/Q/o, × from x,
+    missing umlauts/ß, quotes, `18 I` → `18 l`), a note that noisy OCR table
+    rows may be out of order, and the rule that after `DE` an IBAN/VAT ID
+    contains digits only (`O`→`0`, `I`→`1`). It never repairs numbers, dates,
+    amounts, document numbers, IBANs or VAT IDs beyond those digit rules.
+30. **Gates frozen at M3 (2026-12-29)** with the thresholds of §6.4 unchanged
+    (the provisional values became final before the held-out run).
+31. **Latency definitions.** Each row stores `ocr.latency_ms` (measured
+    around the OCR cache lookup/compute) and trace `latency_ms` (extraction
+    end-to-end, incl. retries/repair). Report `latency_ms_p50/p95` =
+    ocr + extraction; `extract_latency_ms_p50/p95` = extraction only.
+    `--no-cache` runs measure every call live; cache hits report ~0 ms.
+32. **Self-contained report rows.** Each row stores `id, doc_type, tier,
+    flags, critical_fields, expected, prediction, trace, ocr` plus `checks`,
+    so `--offline` recomputes checks/metrics/slices/gates from the saved JSON
+    with zero network. `--out` selects the report path (default
+    `evals/results/latest.json`); `--report` selects the file replayed by
+    `--offline`. Slice keys are `"<doc_type>|<tier>"` (9 slices, sorted).
+33. **Naive baseline prompt.** `prompts/baseline.v1.md` is immutable; baseline
+    rows carry `prompt_version: "v1"`, and report metadata records
+    `baseline_prompt_sha256` when `--with-baseline` is used. Baseline
+    `needs_review` codes are parse-level only: `json_invalid`,
+    `unknown_doc_type`, `missing_field`, `schema_invalid`.

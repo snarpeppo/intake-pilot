@@ -1,10 +1,7 @@
 """Command-line entry point: ``intake``.
 
 Commands:
-    generate | ocr | usage        implemented (M0/M1)
-    extract                       planned for M2
-    eval                          planned for M3
-    demo-export                   planned for M4
+    generate | ocr | extract | eval | demo-export | usage   (M0–M4)
 """
 
 from __future__ import annotations
@@ -19,11 +16,7 @@ from intake import __version__
 from intake import paths
 from intake.config import Settings
 
-_PLANNED = {
-    "extract": "M2",
-    "eval": "M3",
-    "demo-export": "M4",
-}
+_PLANNED: dict[str, str] = {}
 
 HELDOUT_DIR_DEFAULT = paths.REPO_ROOT.parent / "intake-pilot-heldout"
 
@@ -51,6 +44,29 @@ def build_parser() -> argparse.ArgumentParser:
     ocr.add_argument("--measure", action="store_true", help="Compute CER vs reference_text (dev splits).")
     ocr.add_argument("--force", action="store_true", help="Ignore the OCR cache and recompute.")
     ocr.add_argument("--heldout-dir", type=Path, default=None, help="Held-out directory (for --split heldout).")
+
+    extract = sub.add_parser(
+        "extract", help="Run the validated LLM extraction on one doc or a whole split."
+    )
+    extract.add_argument("--doc-id", default=None, help="Document id, e.g. eval-inv-001.")
+    extract.add_argument("--split", choices=["eval", "tune", "all"], default=None)
+    extract.add_argument("--no-cache", action="store_true", help="Bypass the LLM response cache.")
+
+    ev = sub.add_parser(
+        "eval", help="Evaluate the pipeline (and optional naive baseline) against a ground-truth JSONL."
+    )
+    ev.add_argument("--with-baseline", action="store_true", help="Also run the naive baseline.")
+    ev.add_argument("--file", default=None, help="Ground-truth JSONL (default: evals/golden.dev.jsonl).")
+    ev.add_argument("--offline", action="store_true", help="Recompute checks/metrics/gates from a saved report (no network).")
+    ev.add_argument("--limit", type=int, default=None, help="First N documents only.")
+    ev.add_argument("--no-cache", action="store_true", help="Bypass the LLM response cache.")
+    ev.add_argument("--out", default=None, help="Report output path (default: evals/results/latest.json).")
+    ev.add_argument("--report", default=None, help="Saved report for --offline (default: evals/results/latest.json).")
+
+    demo = sub.add_parser(
+        "demo-export", help="Generate web/data/samples.json and sample images for the review UI."
+    )
+    demo.add_argument("--no-cache", action="store_true", help="Bypass the LLM response cache.")
 
     sub.add_parser("usage", help="Print OpenCode Go usage meters as JSON.")
     for name, milestone in _PLANNED.items():
@@ -84,6 +100,39 @@ def _cmd_ocr(args: argparse.Namespace) -> int:
         return 1
 
 
+def _cmd_extract(args: argparse.Namespace) -> int:
+    from intake.extract.run_cli import cmd_extract
+
+    return cmd_extract(args.doc_id, args.split, no_cache=args.no_cache)
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    from evals.run import cmd_eval
+
+    return cmd_eval(
+        with_baseline=args.with_baseline,
+        file=args.file,
+        offline=args.offline,
+        limit=args.limit,
+        no_cache=args.no_cache,
+        out=args.out,
+        report=args.report,
+    )
+
+
+def _cmd_demo_export(args: argparse.Namespace) -> int:
+    from intake.demo.export import cmd_demo_export
+
+    try:
+        return cmd_demo_export(no_cache=args.no_cache)
+    except FileNotFoundError as exc:
+        print(f"intake demo-export: {exc}", file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
+        print(f"intake demo-export: {exc}", file=sys.stderr)
+        return 1
+
+
 def _cmd_usage() -> int:
     from intake.llm.client import LLMError, OpenCodeGoClient
 
@@ -114,6 +163,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_generate(args)
     if args.command == "ocr":
         return _cmd_ocr(args)
+    if args.command == "extract":
+        return _cmd_extract(args)
+    if args.command == "eval":
+        return _cmd_eval(args)
+    if args.command == "demo-export":
+        return _cmd_demo_export(args)
     if args.command == "usage":
         return _cmd_usage()
     milestone = _PLANNED.get(args.command, "a later milestone")

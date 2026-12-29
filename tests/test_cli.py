@@ -30,21 +30,29 @@ def test_no_command_prints_help_and_returns_2(capsys: pytest.CaptureFixture[str]
         assert command in out
 
 
-@pytest.mark.parametrize(
-    ("command", "milestone"),
-    [
-        ("extract", "M2"),
-        ("eval", "M3"),
-        ("demo-export", "M4"),
-    ],
-)
-def test_planned_commands_are_placeholders(
-    command: str, milestone: str, capsys: pytest.CaptureFixture[str]
+def test_demo_export_without_dataset_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert cli.main([command]) == 2
-    err = capsys.readouterr().err
-    assert "not implemented" in err
-    assert milestone in err
+    from intake import paths
+
+    monkeypatch.setattr(paths, "MANIFEST_PATH", tmp_path / "data" / "manifest.json")
+    assert cli.main(["demo-export"]) == 1
+    assert "run `intake generate" in capsys.readouterr().err
+
+
+def test_eval_offline_without_report_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from intake import paths
+
+    monkeypatch.setattr(paths, "LATEST_RESULT_PATH", tmp_path / "latest.json")
+    assert cli.main(["eval", "--offline"]) == 1
+    assert "report not found" in capsys.readouterr().err
+
+
+def test_extract_requires_doc_id_or_split(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["extract"]) == 2
+    assert "--doc-id" in capsys.readouterr().err
 
 
 def test_generate_heldout_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

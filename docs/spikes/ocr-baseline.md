@@ -10,8 +10,8 @@ the installed OCR engines; regenerate with the command below.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | text (pypdf) | 14 | 0.00% | 0.00% | 0.00% | — |
 | scan | 13 | 0.25% | 0.23% | 0.50% | 93.9 |
-| noisy | 13 | 4.69% | 0.81% | 27.54% | 93.6 |
-| all | 40 | 1.61% | 0.18% | 27.54% | 93.7 |
+| noisy | 13 | 0.36% | 0.43% | 0.92% | 93.9 |
+| all | 40 | 0.20% | 0.15% | 0.92% | 93.9 |
 
 - **CER** = Levenshtein distance between normalized OCR text and normalized
   `reference_text`, divided by the length of the normalized reference.
@@ -27,12 +27,18 @@ the installed OCR engines; regenerate with the command below.
 ## Chosen preprocessing
 
 - **text tier:** pypdf text-layer extraction only; no additional processing.
-- **scan / noisy tiers:** the raw 200 dpi grayscale PNG is passed directly to
-  Tesseract with `lang=deu+eng` and `--psm 4` (single column of text of
-  variable sizes). No binarization, deskew, denoising or upscaling: the baseline
-  measures what the tier actually delivers. The noisy tier already includes a
-  mild Gaussian blur (σ 0.6) and reduced contrast (×0.62),
-  so a plain grayscale input keeps the pipeline honest.
+- **scan / noisy tiers:** the grayscale PNG is **deskewed** before OCR:
+  projection-profile skew estimation over ±3.5°
+  (0.25° steps, downscaled binarized page, score = Σ row-dark²),
+  rotation applied only when |angle| ≥ 0.5° (bicubic,
+  fill 252). The corrected page is then passed to Tesseract with `lang=deu+eng`
+  and `--psm 4`. No binarization, denoising or upscaling.
+- **Why deskew (M1 → M3 iteration):** the M1 baseline ran Tesseract on the
+  raw rotated page and got noisy-tier mean CER 4.69% (max 27.54%): rotated
+  pages broke the reading order of table rows (`pytesseract --psm 4`), which
+  also inflated the LLM's reasoning tokens. Deskew fixes the reading order and
+  brings noisy-tier mean CER down to 0.36% (max 0.92%). The OCR cache stores
+  the preprocessing tag (`deskew-v1`) so stale entries are invalidated.
 - **OCR text reconstruction:** Tesseract `image_to_data`; words are grouped
   back into lines by `(block, paragraph, line)` and joined with single spaces.
 

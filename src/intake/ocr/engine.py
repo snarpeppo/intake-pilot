@@ -1,7 +1,9 @@
 """OCR engine: pypdf text layer for text PDFs, Tesseract ``deu+eng`` for PNGs.
 
-Tesseract is used only locally and in CI, never in production. Results are
-cached per document under ``data/ocr/<split>/<doc_id>.json`` (gitignored).
+Tesseract is used only locally and in CI, never in production. Scan/noisy
+images are deskewed first (projection-profile skew estimate over ±3.5°);
+the text tier uses the PDF text layer via pypdf. Results are cached per
+document under ``data/ocr/<split>/<doc_id>.json`` (gitignored).
 """
 
 from __future__ import annotations
@@ -13,6 +15,12 @@ from pathlib import Path
 
 OCR_LANG = "deu+eng"
 OCR_PSM = 4
+
+# Bump when preprocessing changes so old cache entries are invalidated.
+PREPROCESSING = "deskew-v1"
+DESKEW_MAX_ANGLE_DEG = 3.5
+DESKEW_STEP_DEG = 0.25
+DESKEW_MIN_APPLY_DEG = 0.5
 
 TESSERACT_HINT = (
     "tesseract binary not found; install Tesseract 5.x with deu+eng "
@@ -68,15 +76,63 @@ def ocr_pdf_text(path: Path) -> OcrResult:
     )
 
 
+def estimate_skew_deg(
+    image: "object",
+    *,
+    max_angle: float = DESKEW_MAX_ANGLE_DEG,
+    step: float = DESKEW_STEP_DEG,
+) -> float:
+    """Estimate the rotation (degrees) that makes text rows horizontal.
+
+    Projection-profile search: the corrective angle maximizes the sum of
+    squared dark-pixel counts per row on a downscaled binarized copy.
+    Returns 0.0 for upright pages.
+    """
+    from PIL import Image
+
+    if not isinstance(image, Image.Image):
+        raise TypeError("image must be a PIL.Image.Image")
+    small = image.convert("L").copy()
+    small.thumbnail((600, 850), Image.Resampling.BILINEAR)
+    width, height = small.size
+    table = bytes(1 if value < 140 else 0 for value in range(256))
+    steps = int(round(max_angle / step))
+    best_angle, best_score = 0.0, -1
+    for index in range(-steps, steps + 1):
+        angle = index * step
+        rotated = small.rotate(angle, resample=Image.Resampling.BILINEAR, fillcolor=255)
+        raw = rotated.point(table).tobytes()
+        score = 0
+        for y in range(height):
+            row_sum = sum(raw[y * width : (y + 1) * width])
+            score += row_sum * row_sum
+        if score > best_score:
+            best_angle, best_score = angle, score
+    return best_angle
+
+
+def deskew_image(image: "object") -> "object":
+    """Rotate the page by the estimated skew; small angles (<0.5°) are left alone."""
+    from PIL import Image
+
+    if not isinstance(image, Image.Image):
+        raise TypeError("image must be a PIL.Image.Image")
+    angle = estimate_skew_deg(image)
+    if abs(angle) < DESKEW_MIN_APPLY_DEG:
+        return image
+    return image.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=252)
+
+
 def ocr_png_tesseract(path: Path) -> OcrResult:
-    """Run Tesseract ``deu+eng`` with ``--psm 4`` on a page image."""
+    """Deskew the page image, then run Tesseract ``deu+eng`` with ``--psm 4``."""
     _require_tesseract()
     import pytesseract
     from PIL import Image
 
     with Image.open(path) as image:
+        prepared = deskew_image(image.convert("L"))
         data = pytesseract.image_to_data(
-            image.convert("L"),
+            prepared,
             lang=OCR_LANG,
             config=f"--psm {OCR_PSM}",
             output_type=pytesseract.Output.DICT,
@@ -135,6 +191,8 @@ def load_cached_ocr(cache_dir: Path, doc_id: str, sha256: str) -> OcrResult | No
         return None
     if data.get("sha256") != sha256:
         return None
+    if data.get("preprocessing") != PREPROCESSING:
+        return None
     return OcrResult(
         text=data.get("text", ""),
         mean_conf=data.get("mean_conf"),
@@ -161,7 +219,7 @@ def ocr_cached(
             return cached
     result = ocr_document(path, tier)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    payload = {"doc_id": doc_id, "sha256": sha256, **asdict(result)}
+    payload = {"doc_id": doc_id, "sha256": sha256, "preprocessing": PREPROCESSING, **asdict(result)}
     cache_file(cache_dir, doc_id).write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
