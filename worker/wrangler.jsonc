@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "intake-pilot-gate",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "GATE_COUNTER", "class_name": "GateCounter" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GateCounter"] }],
+  "vars": {
+    "EXTRACT_URL": "https://intake-pilot.vercel.app/api/extract",
+    "ALLOWED_ORIGIN": "https://intake-pilot.vercel.app",
+    "PER_IP_DAILY_CAP": "10",
+    "GLOBAL_DAILY_CAP": "200"
+  }
+}

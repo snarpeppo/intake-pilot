@@ -755,10 +755,12 @@ Decisions taken where the brief left room, choosing the simplest option:
     model output are discarded, not a validation failure. Types, row counts,
     `quantity > 0`, `unit` literal, non-empty `description` remain schema
     checks (`schema_invalid`).
-22. **Fields on `needs_review`.** If the payload reaches the semantic
-    validators (schema-valid), `fields`/`line_items` keep the extracted values
-    so a reviewer can see and fix them; for `json_invalid`,
-    `unknown_doc_type`, `missing_field` and `schema_invalid` they are `{}` / `[]`.
+22. **Fields on `needs_review`.** `fields`/`line_items` always expose the
+    parsed payload best-effort so a reviewer can see and fix what was
+    extracted: if the payload reached the schema stage, the Pydantic-normalized
+    model dump is used; otherwise the raw `fields` object / `line_items` array
+    are passed through when they are an object/array. Only an unparseable
+    payload (`json_invalid`) yields `{}` / `[]`.
 23. **JSON parse ladder.** (1) `json.loads` on the stripped text; (2) strip
     markdown code fences, `json.loads` again; (3) deterministic scan for the
     first outermost `{…}` (string/escape aware) that parses to a dict.
@@ -810,3 +812,13 @@ Decisions taken where the brief left room, choosing the simplest option:
     `baseline_prompt_sha256` when `--with-baseline` is used. Baseline
     `needs_review` codes are parse-level only: `json_invalid`,
     `unknown_doc_type`, `missing_field`, `schema_invalid`.
+34. **No repair for `missing_field` (M6, after the first held-out run).**
+    When the only/any reason is `missing_field` (a required scalar or
+    line-item field is absent or null), the pipeline does **not** send the
+    repair call: a missing/illegible value is a human-review signal, and
+    asking the model to fill it invites hallucinated values that can pass
+    format validators. Repair runs only for `json_invalid`,
+    `unknown_doc_type`, `schema_invalid` and semantic errors
+    (`line_total`, `lines_sum`, `vat`, `gross`, `iban`, `vat_id`, `date`,
+    `doc_no`, `total_quantity`, `party`). `repair_used` is false and
+    `llm_calls` is 1 when the repair is skipped.

@@ -36,3 +36,25 @@ jobs:
         run: uv run intake generate --seed 42
       - name: Offline eval replay (committed report, zero network)
         run: uv run intake eval --offline
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests (validators parity, export, route, UI)
+        run: npm test
+      - name: Production build
+        run: npm run build

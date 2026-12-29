@@ -1,0 +1,16 @@
+{
+  "name": "intake-pilot-gate",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cloudflare Worker + Durable Object rate limiter for the intake-pilot live demo",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "dry-run": "wrangler deploy --dry-run --outdir dist"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.177.0"
+  }
+}

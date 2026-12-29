@@ -5,13 +5,14 @@ validated by schema and accounting rules → human review → export**, with
 accuracy measured per field against synthetic ground truth and a naive
 baseline.
 
-> **Status: M3 — extraction pipeline + eval harness (gates frozen).** The
-> deterministic synthetic dataset (80 dev documents), OCR (pypdf text layer /
-> Tesseract `deu+eng` with deskew), schema- and rule-validated LLM extraction
-> (Pydantic + deterministic validators + one-shot repair + code-computed
-> verdict) and the eval harness (naive baseline, slices, gates, offline
-> replay) are working. Review UI, deploy and the held-out run follow in
-> M4–M6.
+> **Status: M4 complete, M5 code/config ready (deploy pending account
+> credentials).** Dataset, OCR (with deskew), schema- and rule-validated LLM
+> extraction (Pydantic + deterministic validators + one-shot repair +
+> code-computed verdict), eval harness (naive baseline, slices, gates,
+> offline replay), review UI (Next.js, offline precomputed samples, CSV/JSON
+> export, live `/api/extract` route) and the Cloudflare Worker + Durable
+> Object gate are implemented and tested. The held-out run (M6) and the
+> deployment follow.
 
 > **Synthetic data only.** All companies, addresses, VAT IDs (USt-IdNr) and
 > IBANs in this project are fictitious and generated deterministically. No real
@@ -48,11 +49,12 @@ docs/EVAL.md            evaluation harness and results (M3/M6)
 docs/DEMO.md            review UI and live demo (M5)
 prompts/                immutable versioned prompts
 src/intake/             package: config, paths, cli, llm/client, generator, ocr, extract, demo
-evals/                  ground-truth JSONL, eval harness, results
-web/                    Next.js review UI + /api/extract (M4)
-scripts/                smoke_chat.py, demo.sh
-tests/                  pytest suite
-.github/workflows/      ci.yml (tests), eval-live.yml (manual live eval, M3)
+evals/                  ground-truth JSONL, eval harness, validation vectors, results
+web/                    Next.js 16 review UI + /api/extract (106 vitest tests)
+worker/                 Cloudflare Worker + Durable Object gate (intake-pilot-gate)
+scripts/                smoke_chat.py, spike_vision.py, demo.sh, verify_caps.sh
+tests/                  pytest suite (158 tests)
+.github/workflows/      ci.yml (tests + generate + offline eval), eval-live.yml (manual/tag live eval)
 ```
 
 ## Getting started
@@ -99,6 +101,35 @@ uv run intake eval --offline                  # replay checks/metrics/gates from
 Live tests are marked `live` and excluded from CI. Tesseract (`deu` + `eng`)
 is required locally from M1 (`brew install tesseract tesseract-lang`); it is
 installed in CI and never used in production.
+
+## Review UI and live demo
+
+```bash
+uv run intake demo-export        # web/data/samples.json + web/public/samples/*.png
+cd web && npm ci
+npm run build && npm test        # 106 tests (validators parity, export, route, UI)
+npm run start                    # http://localhost:3000, precomputed samples offline
+```
+
+- **Review UI** (`web/`): queue of 6 precomputed `tune` samples (scan/noisy, 2
+  per doc type) — document image, extracted fields with per-field validation
+  badges, line-item table, totals checks, `review_reasons`, trace summary;
+  inline editing; `Approva` / `Segna revisione`; CSV + JSON export;
+  keyboard `↑`/`↓`, `A`, `E`. No upload, no network calls for precomputed
+  samples, no ground truth in the web data. Validation is recomputed live by
+  `web/lib/validators.ts`, a TypeScript port of the Python validators; parity
+  is enforced by `evals/validation_vectors.json` in both pytest and vitest.
+- **Live extraction (opt-in, off by default):** 3 canned `tune` samples in
+  `web/data/samples.json` → Cloudflare Worker + Durable Object gate
+  (`worker/`, `intake-pilot-gate`: 10 requests/day per IP, 200/day global,
+  UTC reset, CORS only for the Vercel origin, adds `x-intake-demo-key`) →
+  `POST /api/extract` on Vercel (`maxDuration = 60`, `INTAKE_DEMO_ENABLED`
+  kill switch → 403, 1 KB body limit → 413, missing/wrong key → 401, only
+  `{sample_id}` of the 3 canned ids → 422, LLM live + parse + TS validators +
+  1 repair → JSON with verdict and trace).
+- **Deploy:** Vercel Hobby (project root `web/`) + Cloudflare Workers Free;
+  env vars and steps in [`docs/DEMO.md`](docs/DEMO.md); cap check with
+  `scripts/verify_caps.sh`.
 
 ## Results (eval split, 40 synthetic docs)
 
