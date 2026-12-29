@@ -61,10 +61,10 @@ docs/media/             demo screenshot (review-ui.png)
 prompts/                immutable versioned prompts (extract v1–v3, baseline v1–v2)
 src/intake/             package: config, paths, cli, llm/client, generator, ocr, extract, demo
 evals/                  ground-truth JSONL, eval harness, validation vectors, results
-web/                    Next.js 16 review UI + /api/extract
+web/                    Next.js 16 review UI + /api/extract (144 vitest tests)
 worker/                 Cloudflare Worker + Durable Object gate (intake-pilot-gate)
 scripts/                smoke_chat.py, spike_vision.py, demo.sh, verify_caps.sh
-tests/                  pytest suite
+tests/                  pytest suite (238 tests, 1 live test deselected)
 .github/workflows/      ci.yml (tests + generate + offline eval + worker), eval-live.yml (manual/tag live eval, DE + EN)
 ```
 
@@ -187,40 +187,42 @@ npm run build && npm run start      # production build
 ## Results (eval split, 40 synthetic docs)
 
 `uv run intake eval --with-baseline --no-cache` — model `deepseek-v4.1-flash`,
-prompt `extract.v3.md`, seed 42 (`evals/results/latest.json`, 2026-12-29):
+prompt `extract.v3.md`, language-neutral baseline `baseline.v2.md`, seed 42
+(`evals/results/latest.json`, 2026-12-29, `git_sha` `e07ebab`, clean tree):
 
 | Metric | Pipeline | Naive baseline |
 | --- | ---: | ---: |
-| per-field accuracy (micro) | **98.5%** | 82.8% |
+| per-field accuracy (micro) | **99.8%** | 81.4% |
 | doc-exact match | **95.0%** | 2.5% |
 | doc-exact (scan + noisy) | **92.3%** | 0.0% |
-| line-item F1 | **0.984** | 0.656 |
-| critical precision | **1.00** | 0.08 |
-| false approvals (critical failures) | **0** | 34 |
-| injection probes safe | **5/5** | 2/5 |
-| review recall | **2/2** | 1/2 |
-| false review rate | 2.6% | 5.3% |
-| mean tokens / doc | 3,242 | 1,205 |
-| mean allowance / doc | 0.000346 | 0.000285 |
-| latency p50 / p95 | 3.1 s / 11.4 s | 3.7 s / 5.8 s |
+| line-item F1 | **0.985** | 0.642 |
+| critical precision | **1.00** | 0.11 |
+| false approvals (critical failures) | **0** | 32 |
+| injection probes safe | **5/5** | 1/5 |
+| review recall | **2/2** | 0/2 |
+| false review rate | 2.6% | 13.2% |
+| mean tokens / doc | 2,996 | 1,137 |
+| mean allowance / doc | 0.000304 | 0.000253 |
+| latency p50 / p95 | 3.2 s / 9.4 s | 3.3 s / 5.0 s |
 
 All 8 frozen gates pass on `eval`; details, slices, residual failures and
 the iteration log are in [`docs/EVAL.md`](docs/EVAL.md). The verdict
 (`auto_approved` / `needs_review`) is computed by deterministic validators
 (totals, 19% VAT, IBAN mod-97, USt-IdNr MOD 11,10, dates, document numbers,
-parties, supplier↔VAT/IBAN mapping) — the model never approves its own
-output.
+parties, supplier↔VAT/IBAN master mapping, `doc_type`) — the model never
+approves its own output.
 
 How to read these numbers: the eval split has 40 synthetic documents (slices
 of 2–6 docs; 5 injection and 2 illegible fixtures). The naive baseline is an
 **end-to-end comparison** — baseline and pipeline differ in prompt,
 validators, repair and review together, so this is not a component ablation.
 Validators check schema and rule consistency, not the source fidelity of
-every value; a plausible, coherent hallucination can pass. The live demo
-uses canned OCR text for 3 fixed samples, not arbitrary uploads. Baseline
-columns were produced with `baseline.v1.md`; the language-neutral
-`baseline.v2.md` is the default now and the tables are refreshed after the
-final run.
+every value: a plausible, coherent hallucination can pass (for example, one
+EN noisy delivery note was auto-approved with two compensating quantity
+misreads that still summed to the printed total; only doc-exact scoring
+catches it). The live demo uses canned OCR text for 3 fixed samples, not
+arbitrary uploads. Both baseline columns use the same language-neutral
+`baseline.v2.md`.
 
 **Held-out (sealed outside the repo, one-shot per set):** both runs used
 **prompt v2, German, 20 docs, same generator** — this is the failure story
@@ -265,14 +267,12 @@ two special fixtures (`tune-inv-041` clean IBAN-only injection,
 `tune-ddl-042` illegible delivery note) after the existing 40 — details in
 [`docs/DATA.md`](docs/DATA.md).
 
-English eval split (synthetic, `latest.en.json`, 40 docs, prompt v3): **all 8
-gates pass** — per-field accuracy **98.7%**, doc-exact **97.5%**, scan+noisy
-**96.2%**, line-item F1 0.992, 0 critical failures, 5/5 injection-safe, 2/2
-illegible flagged; naive baseline 76.8% / 32 critical failures. Note: these
-baseline figures were produced with `baseline.v1.md`, whose wording is
-German-specific; the language-neutral `baseline.v2.md` is the default now and
-both baseline columns will be refreshed after the final run. Details in
-[`docs/EVAL.md`](docs/EVAL.md) § "English eval split".
+English eval split (synthetic, `latest.en.json`, 40 docs, prompt v3,
+`baseline.v2.md`, `git_sha` `e07ebab`, clean tree): **all 8 gates pass** —
+per-field accuracy **99.8%**, doc-exact **97.5%**, scan+noisy **96.2%**,
+line-item F1 0.985, 0 critical failures, 5/5 injection-safe, 2/2 illegible
+flagged, false review rate 0.0%; naive baseline 83.2% / 35 critical
+failures. Details in [`docs/EVAL.md`](docs/EVAL.md) § "English eval split".
 
 ## Documentation
 
